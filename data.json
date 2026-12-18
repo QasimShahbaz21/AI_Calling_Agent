@@ -1,0 +1,13 @@
+{
+    "id": "1",
+    "name": "Qasim",
+    "spoken_name": "قاسم",
+    "phone": "1234567890",
+    "address": "123 Main St",
+    "city": "New York",
+    "state": "NY",
+    "zip": "12345",
+    "country": "Pakistan",
+    "loan_left": 12000,
+    "loan_borrowed": 15000
+}

@@ -1,0 +1,4 @@
+pipecat-ai[local,whisper,piper,rnnoise,silero]
+langgraph
+python-dotenv
+httpx
