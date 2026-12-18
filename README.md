@@ -14,12 +14,14 @@ and listens through its microphone. It does not dial phone numbers.
 | `src/voice/graph_processor.py` | Connects Pipecat frames to LangGraph |
 | `src/voice/voice_agent.py` | Builds the microphone, STT and TTS pipeline |
 
-Pipecat handles audio and turn-taking. Ollama generates the opening and each
+Pipecat handles audio and turn-taking. Ollama generates each
 spoken Urdu reply using the customer record and conversation. The system prompt
 in `src/agents/conversation_graph.py` instructs it to answer loan questions,
-discuss proposals and redirect unrelated topics politely. The opening is a fixed
-greeting with the balance, and identity is not re-asked: the application keeps
-`identity_confirmed` true unless the caller explicitly says they are someone else.
+discuss proposals and redirect unrelated topics politely. The opening is fixed:
+it greets the caller and asks whether they are the customer. After a yes, the
+agent states the amount borrowed and the amount left, then asks for a payment
+date. `src/agents/identity.py` interprets the answer in code, so the model cannot
+reopen the name check, and no loan detail is spoken before the caller confirms.
 Piper speaks the generated text.
 
 Each model response also returns structured call memory, including identity,
@@ -100,8 +102,9 @@ The optional `spoken_name` field in the customer JSON stores an Urdu spelling
 for Piper, for example `"spoken_name": "قاسم"`. The `--spoken-name` argument
 overrides it for one session. The record's `name` remains the account name.
 
-For the supplied Qasim example, the agent greets Qasim, states that 12,000
-rupees remain, then asks for a payment date. This session uses the local microphone and speakers.
+For the supplied Qasim example, the agent asks whether it is speaking with
+Qasim. After a yes, it says that 15,000 rupees were borrowed and 12,000 rupees
+remain, then asks for a payment date. This session uses the local microphone and speakers.
 Set `AUDIO_OUTPUT_DEVICE` to a PyAudio output index to select the session's
 speaker device when Windows routes audio to headphones.
 

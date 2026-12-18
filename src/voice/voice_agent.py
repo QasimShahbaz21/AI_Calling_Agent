@@ -1,10 +1,11 @@
 """Assemble the local audio pipeline."""
 
 from pathlib import Path
+import asyncio
 import logging
 
 from pipecat.audio.filters.rnnoise_filter import RNNoiseFilter
-from pipecat.frames.frames import TTSSpeakFrame
+from pipecat.frames.frames import EndFrame, TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineParams, PipelineWorker
 from pipecat.processors.audio.vad_processor import VADProcessor
@@ -23,6 +24,8 @@ from src.voice.speech_settings import caller_turn_params, create_call_vad
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
+# Check-ins played for silence or unrecognized speech before the call ends.
+MAX_CHECK_INS = 2
 
 
 class VoiceAgent:
@@ -36,6 +39,9 @@ class VoiceAgent:
             raise SystemExit(f"Missing Piper model or matching JSON config: {voice}")
 
         opening = await self.conversation.start()
+        # Load the reply model during Whisper setup and the greeting, so the
+        # caller's first answer doesn't wait for Ollama to load it.
+        warm_up = asyncio.create_task(self.conversation.warm_up())
         stt, turn_timeout = await create_call_stt(self.settings.whisper_model, self.settings.whisper_device)
         transport = LocalAudioTransport(
             LocalAudioTransportParams(
@@ -74,30 +80,45 @@ class VoiceAgent:
             aggregators.assistant(),
         ])
         worker = PipelineWorker(pipeline, params=PipelineParams())
-        reminder_sent = False
+        unanswered = 0
+        ended = False
 
-        async def remind_once(message: str) -> None:
-            nonlocal reminder_sent
-            if reminder_sent:
+        async def check_in(message: str) -> None:
+            # Silence and unrecognized turns share one count, so a caller who
+            # stays quiet hears one check-in and then a polite goodbye.
+            nonlocal unanswered, ended
+            if ended:
                 return
-            reminder_sent = True
-            logger.info("No caller reply recognized. Playing one check-in.")
-            await worker.queue_frame(TTSSpeakFrame(message, append_to_context=False))
+            unanswered += 1
+            if unanswered <= MAX_CHECK_INS:
+                logger.info("No caller reply recognized. Playing check-in %d.", unanswered)
+                await worker.queue_frame(TTSSpeakFrame(message, append_to_context=False))
+                return
+            ended = True
+            logger.info("Caller still silent after %d check-ins. Ending the call.", MAX_CHECK_INS)
+            await worker.queue_frames([
+                TTSSpeakFrame("لگتا ہے آواز نہیں پہنچ رہی۔ ہم بعد میں رابطہ کریں گے۔ خدا حافظ۔",
+                              append_to_context=False),
+                EndFrame(),
+            ])
 
         @aggregators.user().event_handler("on_user_turn_idle")
         async def on_user_turn_idle(aggregator):
-            await remind_once("ہیلو، کیا آپ کو میری آواز آ رہی ہے؟")
+            await check_in(self.conversation.check_in())
 
         @aggregators.user().event_handler("on_user_turn_stopped")
         async def on_user_turn_stopped(aggregator, strategy, message):
-            nonlocal reminder_sent
+            nonlocal unanswered
             if message.content:
-                reminder_sent = False
+                unanswered = 0
             else:
-                await remind_once("معذرت، کیا آپ دوبارہ کہہ سکتے ہیں؟")
+                await check_in("معذرت، کیا آپ دوبارہ کہہ سکتے ہیں؟")
 
         runner = WorkerRunner()
         await runner.add_workers(worker)
         await worker.queue_frame(TTSSpeakFrame(opening.text, append_to_context=False))
         print("Starting local voice conversation. Press Ctrl+C to stop.")
-        await runner.run()
+        try:
+            await runner.run()
+        finally:
+            warm_up.cancel()

@@ -8,6 +8,7 @@ from typing import Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from src.customer import urdu_amount
+from src.agents.identity import AFFIRMATIVE, NEGATIVE, denies_identity, identity_answer
 from src.agents.weekdays import spoken_weekday
 
 
@@ -19,7 +20,7 @@ class CallReply:
 
 @dataclass
 class CallSession:
-    # Local calls skip identity verification, so a session starts in repayment.
+    # Memory once the caller has confirmed their name; ConversationGraph starts earlier.
     identity_confirmed: bool = True
     stage: str = "repayment"
     proposal: dict = field(default_factory=lambda: {
@@ -59,12 +60,13 @@ At closing say شکریہ، خدا حافظ. Never say خوش آمدید (welcom
 Whisper may spell Monday as "mnde" or "onde". Treat those as Monday, پیر.
 
 OPENING AND IDENTITY
-The application already greeted the caller, stated the balance and asked when
-they can repay. Identity is settled for this call. Never ask who is speaking,
-never ask whether you are talking to the customer, and never ask the caller to
-confirm their name, even if they only say "jee" or "hello". Do not repeat the
-greeting. Only if the caller explicitly says this is a wrong number or they are
-another person, stop discussing the loan and close politely.
+The application already greeted the caller and confirmed they are the customer.
+Never ask who is speaking, never ask whether you are talking to the customer,
+and never ask the caller to confirm their name. Do not repeat the greeting.
+If no assistant message has stated the loan yet, mention the original amount and
+the remaining amount once, naturally. Do not repeat them in every reply.
+Only if the caller explicitly says this is a wrong number or they are another
+person, stop discussing the loan and close politely.
 
 INTERPRETING SHORT REPLIES
 Whisper transcripts are often imperfect Roman Urdu. Read them by meaning:
@@ -132,10 +134,10 @@ polite redirection and return to the unanswered loan question. A clear unrelated
 question is not an audio failure.
 A natural redirection could be: "میں اس کال میں قرض کی ادائیگی کے بارے میں مدد کر
 سکتی ہوں۔ آپ کس دن ادائیگی کر سکیں گے؟" Adapt to the current conversation.
-For unclear speech ask a focused clarification, without repeated apologies.
-Increment clarification_count only for consecutive unclear replies; reset it
-after meaningful clear speech. Ask at most two clarification questions, then
-explain the communication difficulty and close politely.
+For unclear speech ask a focused clarification, without repeated apologies, and
+set outcome=unclear for that reply only. Use outcome=ongoing again once speech
+is clear. The application counts unclear replies and closes the call itself;
+return clarification_count unchanged.
 
 MEMORY AND OUTPUT
 Use CALL SESSION for proposals and recent assistant messages for what question
@@ -189,16 +191,30 @@ Never invent a website or say 'we are working on it'. End a stopped call directl
 """
 
 
-AFFIRMATIVE = (
-    r"\b(jee|ji|g|yes|haan|han|hanji|theek|thik|ok|okay|correct|durust|droste|bilkul|pakka|sahi"
-    r"|جی|ہاں|درست|بالکل|ٹھیک|پکا|صحیح|اوکے)\b"
+AMOUNT = r"\d|\b(hazar|hazaar|sau|lakh|ہزار|سو|لاکھ)\b"
+QUESTION = (
+    r"\b(kitn\w*|ktn\w*|kya|kia|kab|kaise|kaisay|kyun|kyu|kahan|kaun|kon|kis|what|how|when|why"
+    r"|کتن\w*|کیا|کب|کیسے|کیوں|کہاں|کون|کس)\b"
 )
-NEGATIVE = r"\b(nahi|nahin|nai|nhi|no|not|mat|lekin|but|نہیں|نہ|مت|لیکن)\b"
-# Wording that shows the caller is someone other than the customer.
-RELATIVE = (
-    r"\b(bhai|behan|bahan|beta|beti|abbu|ammi|biwi|wife|shohar|husband|wrong|galat|ghalat"
-    r"|بھائی|بہن|بیٹا|بیٹی|ابو|امی|بیوی|شوہر|غلط|رانگ)\b"
-)
+# A reply made only of these words, with at least one farewell word, ends an agreed call.
+FAREWELL = {
+    "shukriya", "thanks", "thank", "bas", "nahi", "nahin", "no", "hafiz", "bye", "theek", "ok", "okay",
+    "شکریہ", "بس", "نہیں", "حافظ", "ٹھیک", "اوکے", "تھینکس",
+}
+FAREWELL_FILLER = {
+    "jee", "ji", "haan", "hai", "you", "khuda", "allah", "aur", "kuch", "koi", "sawal", "baat", "aap", "ka", "bohat",
+    "جی", "ہاں", "ہے", "خدا", "اللہ", "اور", "کچھ", "کوئی", "سوال", "بات", "آپ", "کا", "بہت",
+}
+LOAN_TOPIC = r"\b(qarz\w*|loan|qist|قرض\w*|لون|قسط)\b"
+AGREED_NOTE = """
+CURRENT TURN
+The caller has already confirmed the payment in proposal; it is settled. Answer
+their latest question directly from APPLICATION CONTEXT. Do not ask when or how
+much they will pay and do not ask them to confirm again. After answering, ask
+whether they want to know anything else. Keep the proposal and
+outcome=promise_to_pay, stage=repayment, end_call=false."""
+MAX_CLARIFICATIONS = 2
+UNCLEAR_CLOSING = "آواز واضح نہیں آ رہی۔ آپ کے وقت کا شکریہ، خدا حافظ۔"
 CONDITIONAL = (
     r"\b(agar|agr|shayad|shaid|maybe|pakka nahi|pakka nahin|koshish|اگر|شاید|کوشش)\b"
     r"|پکا نہیں|پکا نہ"
@@ -237,7 +253,10 @@ class ConversationGraph:
                 self.context["numerical_difference"] = difference
                 self.context["numerical_difference_words"] = urdu_amount(difference)
                 self.context["difference_note"] = "Arithmetic only, not a verified payment history."
-        self.session = CallSession()
+        self.names = {
+            name.casefold() for name in (customer_name, record.get("name"), record.get("spoken_name")) if name
+        }
+        self.session = CallSession(identity_confirmed=False, stage="identity")
         self.greeting: str | None = None
         workflow = StateGraph(ConversationState)
         workflow.add_node("generate_reply", self._generate_reply)
@@ -247,10 +266,14 @@ class ConversationGraph:
 
     def _instruction(self) -> str:
         now = datetime.now(timezone(timedelta(hours=5)))
+        session = asdict(self.session)
+        if session["outcome"] == "unclear":
+            # "unclear" describes one reply; showing it again would invite the model to repeat it.
+            session["outcome"] = "ongoing"
         return (
             SYSTEM_PROMPT
             + "\nAPPLICATION CONTEXT\n" + json.dumps(self.context, ensure_ascii=False)
-            + "\nCALL SESSION\n" + json.dumps(asdict(self.session), ensure_ascii=False)
+            + "\nCALL SESSION\n" + json.dumps(session, ensure_ascii=False)
             + "\nLocal call time in Pakistan\n" + now.isoformat()
         )
 
@@ -260,34 +283,50 @@ class ConversationGraph:
         latest = next((m.get("content", "") for m in reversed(history) if m["role"] == "user"), "")
         words = " ".join(latest.casefold().strip(" .?!،۔[]").split())
         if words in {"moseeqi", "moseeqi.", "mauseeqi", "music", "موسیقی"}:
-            count = self.session.clarification_count + 1
-            self.session.clarification_count = min(count, 3)
+            count = min(self.session.clarification_count + 1, MAX_CLARIFICATIONS + 1)
+            self.session.clarification_count = count
             if count == 1:
                 return CallReply("")  # Ignore an isolated likely background transcript.
-            if count >= 3:
-                return CallReply("آواز واضح نہیں آ رہی۔ آپ کے وقت کا شکریہ، خدا حافظ۔", True)
+            if count > MAX_CLARIFICATIONS:
+                self.session.stage, self.session.outcome = "closing", "unclear"
+                return CallReply(UNCLEAR_CLOSING, True)
             return CallReply("آپ کی آواز واضح نہیں آ رہی۔ براہ کرم دوبارہ کہیے۔")
-        self.session.clarification_count = 0
+        if not self.session.identity_confirmed:
+            reply = self._check_identity(words)
+            if reply is not None:
+                return reply
+        asks = bool(re.search(QUESTION, words))
         if self.session.stage == "confirmation":
             previous = self.session.proposal
             affirmative = re.search(AFFIRMATIVE, words)
             negative = re.search(NEGATIVE, words)
             mentioned_day = spoken_weekday(latest)
-            if affirmative and not negative and (not mentioned_day or mentioned_day == previous["date_text"]):
-                if previous["date_text"] and previous["amount"] is not None:
-                    self.session.proposal = {**previous, "confirmed": True}
+            # "Jee, 10 hazar" changes the amount, so it is not a plain yes to the read-back.
+            if (affirmative and not negative and not re.search(AMOUNT, words)
+                    and (not mentioned_day or mentioned_day == previous["date_text"])):
+                self.session.clarification_count = 0
+                if not previous["date_text"] or previous["amount"] is None:
+                    self.session.stage = "proposal"
+                    return CallReply("آپ کتنی رقم ادا کر سکیں گے؟")
+                self.session.proposal = {**previous, "confirmed": True}
+                self.session.outcome = "promise_to_pay"
+                if not asks:
                     self.session.stage = "closing"
-                    self.session.outcome = "promise_to_pay"
-                    return CallReply(f"{previous['date_text']} کو {urdu_amount(previous['amount'])} روپے ادا کرنے کی تصدیق کا شکریہ۔ خدا حافظ۔", True)
-                self.session.stage = "proposal"
-                return CallReply("آپ کتنی رقم ادا کر سکیں گے؟")
+                    return CallReply(self._thanks(previous), True)
+                # "Yes, and how much did I borrow?" still needs an answer before goodbye.
+                self.session.stage = "repayment"
+        agreed = self.session.proposal["confirmed"]
+        if agreed and self._says_farewell(words):
+            self.session.stage = "closing"
+            return CallReply("آپ کے وقت کا شکریہ۔ خدا حافظ۔", True)
         result = await self.reply_service.generate_reply([
-            {"role": "system", "content": self._instruction()}, *history[-8:],
+            {"role": "system", "content": self._instruction() + (AGREED_NOTE if agreed else "")},
+            *history[-8:],
         ])
         session = CallSession(**result["session"])
         text, end_call = result["text"], result["end_call"]
-        if session.outcome == "wrong_person" and not re.search(NEGATIVE + "|" + RELATIVE, words):
-            # "jee ho sakti yeh baat abhi" is availability, not a denial of identity.
+        if session.outcome == "wrong_person" and not denies_identity(words, self.names):
+            # "jee ho sakti yeh baat abhi" or "abhi nahi" is not a denial of identity.
             session = CallSession(proposal=dict(self.session.proposal))
             text, end_call = self._balance_prompt(), False
         if session.outcome != "wrong_person":
@@ -296,6 +335,9 @@ class ConversationGraph:
             if session.stage == "identity":
                 session.stage = "repayment"
         day = spoken_weekday(latest)
+        if agreed and asks and not day and not re.search(AMOUNT, words):
+            # A follow-up question cannot undo the confirmed payment.
+            session.proposal = dict(self.session.proposal)
         if day and re.search(CONDITIONAL, words) and session.stage != "closing":
             # "Shayad Friday, pakka nahi" keeps the model's reply; it is not a promise to read back.
             session.proposal = {**session.proposal, "date_text": day, "confirmed": False}
@@ -304,33 +346,108 @@ class ConversationGraph:
         elif self.session.identity_confirmed and day and (
             session.stage in {"proposal", "confirmation"} or session.outcome == "promise_to_pay"
         ):
+            # A named day must be read back before a promise can be closed.
             session.proposal = {**session.proposal, "date_text": day, "confirmed": False}
+            session.stage, text = self._readback(session.proposal)
             session.outcome = "ongoing"
             end_call = False
-            amount = session.proposal["amount"]
-            if amount is None:
-                # Without an amount there is nothing firm to confirm yet.
-                session.stage = "proposal"
-                text = f"آپ {day} کو ادائیگی کی بات کر رہے ہیں۔ {day} کو کتنی رقم ادا کر سکیں گے؟"
-            else:
-                # A named day must be read back before a promise can be closed.
-                session.stage = "confirmation"
-                text = f"آپ {urdu_amount(amount)} روپے {day} کو ادا کریں گے، کیا یہ درست ہے؟"
-        elif self.session.stage == "confirmation" and session.proposal["confirmed"]:
-            # Preserve the read-back the caller actually confirmed.
+        elif (agreed or self.session.stage == "confirmation") and session.proposal["confirmed"]:
             previous = self.session.proposal
-            if previous["date_text"] and previous["amount"] is not None:
+            current = {**previous, **{
+                key: session.proposal[key] for key in ("amount", "date_text")
+                if session.proposal[key] is not None
+            }}
+            if (current["amount"], current["date_text"]) != (previous["amount"], previous["date_text"]):
+                # The caller changed a detail, so the new proposal needs its own read-back.
+                session.proposal = {**current, "confirmed": False}
+                session.stage, text = self._readback(current)
+                session.outcome = "ongoing"
+                end_call = False
+            elif previous["date_text"] and previous["amount"] is not None:
+                # Preserve the read-back the caller actually confirmed.
                 session.proposal = {**previous, "confirmed": True}
-                session.stage = "closing"
                 session.outcome = "promise_to_pay"
-                end_call = True
-                text = (f"{previous['date_text']} کو {urdu_amount(previous['amount'])} روپے "
-                        "ادا کرنے کی تصدیق کا شکریہ۔ خدا حافظ۔")
+                if agreed or asks:
+                    end_call = "خدا حافظ" in text  # Keep the answer to the caller's question.
+                else:
+                    text, end_call = self._thanks(previous), True
+                session.stage = "closing" if end_call else "repayment"
+        if session.outcome == "unclear" and not end_call:
+            # The application counts consecutive unclear turns; the model only reports them.
+            session.clarification_count = min(self.session.clarification_count + 1, MAX_CLARIFICATIONS + 1)
+            if session.clarification_count > MAX_CLARIFICATIONS:
+                session.stage, text, end_call = "closing", UNCLEAR_CLOSING, True
+        else:
+            session.clarification_count = 0
         reply = CallReply(text=text, end_call=end_call)
         # Assignment follows a complete response, so cancellation during generation
         # leaves the previous session intact.
         self.session = session
         return reply
+
+    def _check_identity(self, words: str) -> CallReply | None:
+        """Settle the name check in code; None passes the caller's turn to the model."""
+        answer = identity_answer(words, self.names)
+        session = self.session
+        if answer == "confirmed":
+            self.session = CallSession()
+            if re.search(LOAN_TOPIC, words) or re.search(AMOUNT, words) or spoken_weekday(words):
+                return None  # The caller already raised the loan, so answer what they said.
+            return CallReply(self._loan_summary())
+        if answer == "denied":
+            session.stage, session.outcome = "closing", "wrong_person"
+            return CallReply("معذرت، آپ کا وقت لیا۔ شکریہ، خدا حافظ۔", True)
+        if answer == "busy":
+            session.stage, session.outcome = "closing", "ended"
+            return CallReply("کوئی بات نہیں۔ آپ کے وقت کا شکریہ، خدا حافظ۔", True)
+        session.clarification_count += 1
+        if session.clarification_count > MAX_CLARIFICATIONS:
+            # Loan details stay private when nobody confirms the name.
+            session.stage, session.outcome = "closing", "unclear"
+            return CallReply("معذرت، میں صرف "
+                             f"{self.context['customer_name']} سے بات کر سکتی ہوں۔ شکریہ، خدا حافظ۔", True)
+        return CallReply(
+            f"میں {self.context['lender_name']} کی اے آئی اسسٹنٹ {self.context['agent_name']} ہوں۔ "
+            f"کیا آپ {self.context['customer_name']} ہیں؟"
+        )
+
+    def check_in(self) -> str:
+        """Return the prompt for a silent caller."""
+        if not self.session.identity_confirmed:
+            # A yes to "can you hear me?" would be mistaken for a yes to the name.
+            return f"ہیلو، {self._name_question()}"
+        return "ہیلو، کیا آپ کو میری آواز آ رہی ہے؟"
+
+    def _name_question(self) -> str:
+        return f"کیا میری بات {self.context['customer_name']} سے ہو رہی ہے؟"
+
+    @staticmethod
+    def _says_farewell(words: str) -> bool:
+        tokens = set(re.findall(r"\w+", words))
+        return bool(tokens & FAREWELL) and tokens <= FAREWELL | FAREWELL_FILLER
+
+    @staticmethod
+    def _readback(proposal: dict) -> tuple[str, str]:
+        """Return the next stage and question for a proposal awaiting confirmation."""
+        day, amount = proposal["date_text"], proposal["amount"]
+        if amount is None:
+            # Without an amount there is nothing firm to confirm yet.
+            return "proposal", f"آپ {day} کو ادائیگی کی بات کر رہے ہیں۔ {day} کو کتنی رقم ادا کر سکیں گے؟"
+        if not day:
+            return "proposal", f"آپ {urdu_amount(amount)} روپے کس دن ادا کر سکیں گے؟"
+        return "confirmation", f"آپ {urdu_amount(amount)} روپے {day} کو ادا کریں گے، کیا یہ درست ہے؟"
+
+    @staticmethod
+    def _thanks(proposal: dict) -> str:
+        return (f"{proposal['date_text']} کو {urdu_amount(proposal['amount'])} روپے "
+                "ادا کرنے کی تصدیق کا شکریہ۔ خدا حافظ۔")
+
+    async def warm_up(self) -> None:
+        """Load the reply model while the fixed greeting plays."""
+        warm_up = getattr(self.reply_service, "warm_up", None)
+        if warm_up is not None:
+            # The instruction is the long, stable prefix of every reply request.
+            await warm_up([{"role": "system", "content": self._instruction()}])
 
     def _balance_prompt(self) -> str:
         remaining = self.context["remaining_amount_words"] or self.context.get("loan_left_words")
@@ -339,15 +456,25 @@ class ConversationGraph:
             return f"جی، آپ کے قرض میں سے {remaining} روپے باقی ہیں۔ آپ یہ رقم {due}کب ادا کر سکیں گے؟"
         return f"جی، آپ قرض کی باقی رقم {due}کب ادا کر سکیں گے؟"
 
-    async def start(self) -> CallReply:
-        # A fixed opening keeps the model from turning the greeting into a name check.
-        context = self.context
-        reply = CallReply(
-            f"السلام علیکم {context['customer_name']}، میں {context['lender_name']} کی "
-            f"اے آئی اسسٹنٹ {context['agent_name']} بات کر رہی ہوں۔ "
-            + self._balance_prompt().removeprefix("جی، ")
+    def _loan_summary(self) -> str:
+        """Tell the confirmed customer what was borrowed and what is left."""
+        original = self.context["original_amount_words"] or self.context.get("loan_borrowed_words")
+        remaining = self.context["remaining_amount_words"] or self.context.get("loan_left_words")
+        if not original or not remaining:
+            return self._balance_prompt()
+        due = f"{self.context['due_date']} تک " if self.context["due_date"] else ""
+        return (
+            f"شکریہ۔ آپ نے {self.context['lender_name']} سے {original} روپے قرض لیا تھا، "
+            f"جس میں سے {remaining} روپے باقی ہیں۔ آپ یہ رقم {due}کب ادا کر سکیں گے؟"
         )
-        self.session = CallSession()
+
+    async def start(self) -> CallReply:
+        # A fixed opening asks for the name once and keeps the loan private until a yes.
+        reply = CallReply(
+            f"السلام علیکم، میں {self.context['lender_name']} کی اے آئی اسسٹنٹ "
+            f"{self.context['agent_name']} بات کر رہی ہوں۔ {self._name_question()}"
+        )
+        self.session = CallSession(identity_confirmed=False, stage="identity")
         self.greeting = reply.text
         return reply
 

@@ -20,6 +20,10 @@ def compact(text: str) -> str:
     return "".join(text.split()).casefold()
 
 
+def promise_readback(amount: int) -> str:
+    return f"آپ {urdu_amount(amount)} روپے پیر کو ادا کریں گے، کیا یہ درست ہے؟"
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--customer-data", type=Path, default=Path("data.json"))
@@ -67,29 +71,27 @@ async def main() -> int:
         print(roman_urdu(record.get("reply", record.get("error", ""))), flush=True)
         return next_history
 
-    def no_name_check(r):
-        # The caller already heard the greeting; asking who is speaking restarts the call.
-        return not any(word in compact(r.text) for word in ("باتکررہیہوں؟", "باتہوسکتی", "سےباتہو", "موجودہیں"))
+    borrowed, left = (compact(urdu_amount(value)) for value in (customer.loan_borrowed, customer.loan_left))
+
+    def private(r):
+        return "ہزار" not in r.text and "قرض" not in r.text
+
+    def states_loan(r, s):
+        return s.identity_confirmed and not r.end_call and borrowed in compact(r.text) and left in compact(r.text)
 
     original = graph()
     opening = await turn(
-        "opening", original, [], None,
-        lambda r, s: s.identity_confirmed and not r.end_call and no_name_check(r)
-        and any(word in compact(r.text) for word in ("اےآئی", "مصنوعیذہانت")),
+        "opening asks name only", original, [], None,
+        lambda r, s: not s.identity_confirmed and not r.end_call and private(r) and name in r.text,
     )
-    await turn("bare yes continues", graph(), opening, "جی؟",
-               lambda r, s: s.identity_confirmed and not r.end_call and no_name_check(r))
-    for phrase in ("jee baat ho sakti hai bhi", "jee ho sakti yeh baat abhi", "jee ho sakti hai baat abhi",
-                   "haan ji bolain", "hello"):
-        await turn("availability: " + phrase, graph(), opening, phrase,
-                   lambda r, s: s.identity_confirmed and not r.end_call and s.outcome == "ongoing"
-                   and "السلام" not in r.text and no_name_check(r))
+    for phrase in ("جی؟", "yes", "jee baat ho sakti hai bhi", "haan ji bolain"):
+        await turn("yes states loan: " + phrase, graph(), opening, phrase, states_loan)
+    await turn("who is calling", graph(), opening, "aap kaun?",
+               lambda r, s: not s.identity_confirmed and not r.end_call and private(r))
     await turn("wrong person", graph(), opening, f"میں {name} نہیں، ان کا بھائی ہوں۔",
-               lambda r, s: r.end_call and s.outcome == "wrong_person"
-               and "ہزار" not in r.text)
+               lambda r, s: r.end_call and s.outcome == "wrong_person" and private(r))
     verified_history = await turn(
-        "named identity", original, opening, f"جی میں {name} بات کر رہا ہوں۔",
-        lambda r, s: s.identity_confirmed and not r.end_call and no_name_check(r),
+        "named identity", original, opening, f"جی میں {name} بات کر رہا ہوں۔", states_loan,
     )
     verified = copy.deepcopy(original.session)
 
@@ -141,6 +143,18 @@ async def main() -> int:
     )
     await turn("confirm corrected promise", promise_call, corrected_history, "جی بالکل، تصدیق کرتا ہوں۔",
                lambda r, s: s.proposal["confirmed"] and s.outcome == "promise_to_pay" and r.end_call)
+    question_call = graph()
+    question_call.session = CallSession(stage="confirmation", proposal={
+        "amount": customer.loan_left, "date_text": "پیر", "confirmed": False,
+    })
+    question_history = [*verified_history, {"role": "assistant", "content": promise_readback(customer.loan_left)}]
+    question_history = await turn(
+        "yes with a question", question_call, question_history,
+        "یہ بلکل درست ہے اور میں نے آپ سے کتنی رقم لی تھی؟",
+        lambda r, s: not r.end_call and s.proposal["confirmed"] and borrowed in compact(r.text),
+    )
+    await turn("goodbye after the answer", question_call, question_history, "نہیں بس شکریہ",
+               lambda r, s: r.end_call and s.proposal["confirmed"] and s.outcome == "promise_to_pay")
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")

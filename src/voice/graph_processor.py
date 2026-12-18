@@ -12,6 +12,7 @@ from pipecat.frames.frames import (
     LLMContextFrame,
     LLMFullResponseEndFrame,
     LLMFullResponseStartFrame,
+    LLMMarkerResponseFrame,
     LLMTextFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
@@ -51,6 +52,9 @@ class GraphProcessor(FrameProcessor):
             reply = CallReply("معذرت، ابھی جواب نہیں آ سکا۔ کیا آپ دوبارہ کہہ سکتے ہیں؟")
         logger.info("Reply ready after %.2fs", time.monotonic() - started)
         if not reply.text:
+            # Nothing is spoken, so tell the user aggregator to restart its idle
+            # timer; otherwise the silence check-in never comes.
+            await self.broadcast_frame(LLMMarkerResponseFrame, raw="", kind="silent")
             return
         await self.push_frame(LLMFullResponseStartFrame())
         await self.push_frame(LLMTextFrame(reply.text))
