@@ -114,7 +114,6 @@ their original text. Call vocabulary has explicit spellings, while unfamiliar
 words use an approximate letter transliteration.
 
 ```powershell
-uv run python -m unittest discover -s tests -v
 uv run python -m scripts.check_voice_pipeline
 uv run python -m scripts.check_call_accuracy
 ```
