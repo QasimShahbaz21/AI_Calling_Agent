@@ -3,13 +3,10 @@
 import re
 from typing import Literal
 
+from src.understanding.short_replies import NO as NEGATIVE, YES as AFFIRMATIVE
+
 IdentityAnswer = Literal["confirmed", "denied", "busy", "unclear"]
 
-AFFIRMATIVE = (
-    r"\b(jee|ji|g|yes|yeah|haan|han|hanji|theek|thik|ok|okay|correct|durust|droste|bilkul|pakka|sahi"
-    r"|جی|ہاں|یس|درست|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
-)
-NEGATIVE = r"\b(nahi|nahin|nai|nhi|no|not|mat|lekin|but|نہیں|نہ|مت|لیکن)\b"
 # Wording that shows the caller is someone other than the customer.
 RELATIVE = (
     r"\b(bhai|behan|bahan|beta|beti|abbu|ammi|biwi|wife|shohar|husband|dost|walid|walida|wrong|galat|ghalat"
@@ -45,6 +42,8 @@ def denies_identity(words: str, names: set[str]) -> bool:
         re.search(RELATIVE, words) or re.search(DENIAL, words)
         # "Qasim yahan nahi" denies; "main Qasim hoon, abhi paise nahi" does not.
         or re.search(rf"\b{name}\b(?:[،,]?\s+(?!hoon\b|hun\b|bol\b|ہوں\b|بول\b)\S+){{0,3}}[،,]?\s+{NO}\b", words)
+        # "Qasim se to aap ki baat nahi ho rahi"
+        or re.search(rf"\b{name}{HONORIFIC}\s+(?:se|سے)\b.*\b(?:baat|بات)\s+{NO}\s+(?:ho|kar|ہو|کر)\b", words)
     )
 
 
@@ -59,12 +58,15 @@ def identity_answer(words: str, names: set[str]) -> IdentityAnswer:
         return "unclear"
     introduced = re.search(INTRODUCTION, words)
     if introduced and introduced.group(1) not in names | FILLER:
+        if re.search(NEGATIVE, words[:introduced.end(1)]):
+            return "denied"  # "Nahi, main Hassan hoon"
         return "unclear"  # "Main Ali bol raha hoon", or a misheard name.
     if (
         introduced
         or re.search(rf"\b(?:main|mein|میں){EMPHASIS}\s+{SPEAKING}\b", words)
         or re.search(rf"\b{name}{HONORIFIC}{EMPHASIS}\s+{SPEAKING}\b", words)
         or re.search(rf"\b{name}{HONORIFIC}\s+(?:se|سے){EMPHASIS}\s+(?:baat|بات)\b", words)
+        or re.search(rf"\b(?:baat|بات)\s+{name}{HONORIFIC}\s+(?:se|سے){EMPHASIS}\s+(?:ho|ہو)\b", words)
         or re.search(OWN_LOAN, words)
     ):
         return "confirmed"

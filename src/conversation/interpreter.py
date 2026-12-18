@@ -1,0 +1,80 @@
+"""Ask the LLM what the caller means, then check its work against the caller's words."""
+
+import re
+from typing import Protocol
+
+from src.conversation.models import CallInfo, CallState, Intent, Understanding
+from src.conversation.prompt import UNDERSTANDING_SCHEMA, build_prompt
+from src.understanding.amounts import offered_amount
+from src.understanding.days import mentioned_days, offered_day
+from src.understanding.short_replies import agrees, asks_question, refuses_only_a_day, sounds_unsure
+
+HISTORY_LENGTH = 8
+PAYMENT_WORDS = re.compile(r"\d|\b(hazar|hazaar|thousand|lakh|rupay|rupees|ہزار|لاکھ|سو|روپے)\b", re.I)
+URDU_LETTERS = re.compile(r"[\u0600-\u06ff]")
+# Short answers that turn into an offer when the caller also names a day or amount.
+SHORT_ANSWERS = {Intent.AGREE, Intent.DISAGREE, Intent.INSTALMENTS, Intent.UNCLEAR, Intent.GOODBYE}
+
+
+class JsonModel(Protocol):
+    """Any LLM client that can return JSON matching a schema."""
+
+    async def ask_json(self, messages: list[dict], schema: dict) -> dict: ...
+
+    async def warm_up(self, messages: list[dict], schema: dict) -> None: ...
+
+
+class Interpreter:
+    def __init__(self, model: JsonModel, call: CallInfo) -> None:
+        self.model = model
+        self.call = call
+
+    async def warm_up(self) -> None:
+        """Load the model while the greeting plays, so the first reply is quick."""
+        await self.model.warm_up([self._instructions(CallState())], UNDERSTANDING_SCHEMA)
+
+    async def understand(self, caller_text: str, history: list[dict], state: CallState) -> Understanding:
+        result = await self.model.ask_json(
+            [self._instructions(state), *history[-HISTORY_LENGTH:]], UNDERSTANDING_SCHEMA,
+        )
+        amount = self._checked_amount(result["amount"], caller_text)
+        day = self._checked_day(result["day"], caller_text)
+        answer = result["answer"].strip()
+        intent = self._checked_intent(Intent(result["intent"]), amount, day, caller_text)
+        is_question = asks_question(caller_text) or "؟" in caller_text
+        if intent == Intent.QUESTION and not answer and not is_question:
+            intent = Intent.UNCLEAR  # Garbled speech, not a real question.
+        return Understanding(intent, amount, day, answer)
+
+    def _instructions(self, state: CallState) -> dict:
+        return {"role": "system", "content": build_prompt(self.call, state)}
+
+    def _checked_amount(self, llm_amount: int | None, caller_text: str) -> int | None:
+        """Trust an amount only when the caller really mentioned one."""
+        spoken = offered_amount(caller_text, self.call.loan_left)
+        if spoken is not None:
+            return spoken or None
+        return llm_amount if llm_amount and PAYMENT_WORDS.search(caller_text) else None
+
+    @staticmethod
+    def _checked_day(llm_day: str | None, caller_text: str) -> str | None:
+        """Trust a day only when the caller really offered it."""
+        spoken = offered_day(caller_text)
+        if spoken or not llm_day or mentioned_days(llm_day):
+            return spoken  # Exact days are read in code, so the LLM cannot invent one.
+        words = [word for word in llm_day.split() if len(word) > 2]
+        if URDU_LETTERS.search(caller_text) and not any(word in caller_text for word in words):
+            return None
+        return re.sub(r"\s+(?:کو|تک)$", "", llm_day.strip())
+
+    @staticmethod
+    def _checked_intent(intent: Intent, amount: int | None, day: str | None, caller_text: str) -> Intent:
+        if intent in SHORT_ANSWERS and (amount or day):
+            intent = Intent.OFFER_PAYMENT  # "Jee, poore" or "nahi, budh ko"
+        if intent == Intent.UNCLEAR and agrees(caller_text):
+            return Intent.AGREE
+        if intent == Intent.OFFER_PAYMENT and sounds_unsure(caller_text):
+            return Intent.MAYBE_PAY
+        if intent == Intent.OFFER_PAYMENT and not (amount or day) and refuses_only_a_day(caller_text):
+            return Intent.DISAGREE
+        return intent

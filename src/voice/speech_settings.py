@@ -9,6 +9,10 @@ from pipecat.turns.user_start import VADUserTurnStartStrategy
 from pipecat.turns.user_stop import SpeechTimeoutUserTurnStopStrategy
 from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+# Seconds of silence before the assistant checks on the caller.
+SILENCE_SECONDS = 5.0
+SILENCE_ON_HOLD_SECONDS = 30.0
+
 
 def create_call_vad() -> SileroVADAnalyzer:
     # Keep short pauses within a sentence in the same Whisper segment.
@@ -29,7 +33,7 @@ def urdu_call_recognition(model: str) -> WhisperSTTService.Settings:
 def caller_turn_params(timeout: float) -> LLMUserAggregatorParams:
     return LLMUserAggregatorParams(
         user_turn_stop_timeout=timeout,
-        user_idle_timeout=5.0,
+        user_idle_timeout=SILENCE_SECONDS,
         empty_user_turn=None,
         user_turn_strategies=UserTurnStrategies(
             # The segmented decoder itself depends on VAD. A late or empty

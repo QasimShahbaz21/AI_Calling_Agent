@@ -34,27 +34,3 @@ class Customer:
         if record["loan_left"] > record["loan_borrowed"]:
             raise ValueError("loan_left exceeds loan_borrowed")
         return cls(name.strip(), record["loan_left"], record["loan_borrowed"], spoken_name.strip())
-
-
-SMALL_NUMBERS = (
-    "صفر،ایک،دو،تین،چار،پانچ،چھ،سات،آٹھ،نو،دس،گیارہ،بارہ،تیرہ،چودہ،پندرہ،سولہ،سترہ،اٹھارہ،انیس،"
-    "بیس،اکیس،بائیس،تئیس،چوبیس،پچیس،چھبیس،ستائیس،اٹھائیس،انتیس،"
-    "تیس،اکتیس،بتیس،تینتیس،چونتیس،پینتیس،چھتیس،سینتیس،اڑتیس،انتالیس،"
-    "چالیس،اکتالیس،بیالیس،تینتالیس،چوالیس،پینتالیس،چھیالیس،سینتالیس،اڑتالیس،انچاس،"
-    "پچاس،اکیاون،باون،ترپن،چون،پچپن،چھپن،ستاون،اٹھاون،انسٹھ،"
-    "ساٹھ،اکسٹھ،باسٹھ،تریسٹھ،چونسٹھ،پینسٹھ،چھیاسٹھ،سڑسٹھ،اڑسٹھ،انہتر،"
-    "ستر،اکہتر،بہتر،تہتر،چوہتر،پچھتر،چھہتر،ستتر،اٹھہتر،اناسی،"
-    "اسی،اکیاسی،بیاسی،تراسی،چوراسی،پچاسی،چھیاسی،ستاسی،اٹھاسی،نواسی،"
-    "نوے،اکانوے،بانوے،ترانوے،چورانوے،پچانوے،چھیانوے،ستانوے،اٹھانوے،ننانوے"
-).split("،")
-
-
-def urdu_amount(value: int) -> str:
-    if value < 100:
-        return SMALL_NUMBERS[value]
-    for scale, label in ((10000000, "کروڑ"), (100000, "لاکھ"), (1000, "ہزار"), (100, "سو")):
-        if value >= scale:
-            quotient, remainder = divmod(value, scale)
-            words = f"{urdu_amount(quotient)} {label}"
-            return f"{words} {urdu_amount(remainder)}" if remainder else words
-    raise ValueError("Unsupported amount")

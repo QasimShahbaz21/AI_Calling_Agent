@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import time
-from dataclasses import asdict
 
 import numpy as np
 from loguru import logger
@@ -20,33 +19,35 @@ from pipecat.transcriptions.language import Language
 from pipecat.workers.runner import WorkerRunner
 
 from scripts.benchmark_stt import edit_distance, normalize
-from src.agents.conversation_graph import CallSession, ConversationGraph, ReplyService
 from src.config import Settings
 from src.console import roman_urdu
-from src.services.ollama_service import OllamaService
+from src.conversation.conversation import CallerInterpreter, Conversation
+from src.conversation.interpreter import Interpreter
+from src.conversation.models import CallInfo, CallState, Intent, Understanding
+from src.services.ollama_client import OllamaClient
 from src.voice.audio_processors import SpeakerEchoGate, create_call_stt
-from src.voice.graph_processor import GraphProcessor
+from src.voice.conversation_processor import ConversationProcessor
 from src.voice.speech_settings import caller_turn_params, create_call_vad
 
 
 UTTERANCE = "میں نے ابھی قسط ادا نہیں کی۔"
 
 
-class CheckReplyService:
-    def __init__(self, backend: ReplyService | None) -> None:
+class RecordingInterpreter:
+    """Remember each transcript. Without --live-ollama, every turn counts as 'cannot pay'."""
+
+    def __init__(self, backend: CallerInterpreter | None) -> None:
         self.backend = backend
         self.transcripts = []
-        self.results = []
 
-    async def generate_reply(self, messages):
-        self.transcripts.append(messages[-1]["content"])
-        result = await self.backend.generate_reply(messages) if self.backend else {
-            "text": "جی، سمجھ گئی۔ آپ کس دن ادائیگی کر سکتے ہیں؟",
-            "end_call": False,
-            "session": asdict(CallSession(identity_confirmed=True, stage="proposal")),
-        }
-        self.results.append(result)
-        return result
+    async def understand(self, caller_text, history, state):
+        self.transcripts.append(caller_text)
+        if self.backend:
+            return await self.backend.understand(caller_text, history, state)
+        return Understanding(Intent.CANNOT_PAY)
+
+    async def warm_up(self):
+        pass
 
 
 class AudioCheck(FrameProcessor):
@@ -83,10 +84,11 @@ async def main() -> None:
         settings=PiperTTSService.Settings(voice=piper_path.stem, language=Language.UR, length_scale=1.05),
     )
     stt, timeout = await create_call_stt(settings.whisper_model, settings.whisper_device)
-    backend = OllamaService(settings.ollama_url, settings.ollama_model) if args.live_ollama else None
-    service = CheckReplyService(backend)
-    conversation = ConversationGraph(service)
-    conversation.session = CallSession(identity_confirmed=True, stage="repayment")
+    call = CallInfo(customer_name="حمزہ", lender_name="حکیم", agent_name="فائزہ", loan_left=5000)
+    backend = Interpreter(OllamaClient(settings.ollama_url, settings.ollama_model), call) if args.live_ollama else None
+    interpreter = RecordingInterpreter(backend)
+    conversation = Conversation(call, interpreter)
+    conversation.state = CallState(identity_confirmed=True)
     aggregators = LLMContextAggregatorPair(
         LLMContext(messages=[
             {"role": "assistant", "content": "السلام علیکم۔ کیا حمزہ سے بات ہو رہی ہے؟"},
@@ -99,7 +101,7 @@ async def main() -> None:
     echo_gate = [SpeakerEchoGate()] if settings.audio_echo_gate else []
     worker = PipelineWorker(Pipeline([
         *echo_gate, VADProcessor(vad_analyzer=create_call_vad()),
-        stt, aggregators.user(), GraphProcessor(conversation), tts, audio_check,
+        stt, aggregators.user(), ConversationProcessor(conversation), tts, audio_check,
     ]))
     runner = WorkerRunner(handle_sigint=False)
     await runner.add_workers(worker)
@@ -112,15 +114,15 @@ async def main() -> None:
             await worker.queue_frame(InputAudioRawFrame(audio=chunk, sample_rate=16000, num_channels=1))
             await asyncio.sleep(max(0, started + (offset + 640) / 32000 - time.monotonic()))
         await asyncio.wait_for(audio_check.received.wait(), timeout=timeout + 22)
-        if len(service.transcripts) != 1:
-            raise AssertionError(f"Expected exactly one recognized caller turn, got {len(service.transcripts)}")
-        words = normalize(service.transcripts[0]).split()
+        if len(interpreter.transcripts) != 1:
+            raise AssertionError(f"Expected exactly one recognized caller turn, got {len(interpreter.transcripts)}")
+        words = normalize(interpreter.transcripts[0]).split()
         if "نہیں" not in words or edit_distance(normalize(UTTERANCE).split(), words) > 2:
-            raise AssertionError(f"Wrong transcript or lost negation: {service.transcripts[0]!r}")
-        if any(result["session"]["proposal"]["confirmed"] for result in service.results):
+            raise AssertionError(f"Wrong transcript or lost negation: {interpreter.transcripts[0]!r}")
+        if conversation.state.promise.confirmed:
             raise AssertionError("A negative payment statement became a confirmed promise")
         delay = audio_check.first_audio_at - started - len(speech) / 32000
-        print(f"PASS: {roman_urdu(service.transcripts[0].strip())} ({delay:.2f}s from synthetic speech end to reply audio)")
+        print(f"PASS: {roman_urdu(interpreter.transcripts[0].strip())} ({delay:.2f}s from synthetic speech end to reply audio)")
     finally:
         await worker.queue_frame(EndFrame())
         await asyncio.wait_for(running, timeout=15)

@@ -1,4 +1,4 @@
-"""Bridge Pipecat conversation frames to the LangGraph workflow."""
+"""Pass caller turns from Pipecat to the Conversation, and its replies back."""
 
 import asyncio
 import logging
@@ -14,16 +14,20 @@ from pipecat.frames.frames import (
     LLMFullResponseStartFrame,
     LLMMarkerResponseFrame,
     LLMTextFrame,
+    UserIdleTimeoutUpdateFrame,
 )
 from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 
-from src.agents.conversation_graph import CallReply, ConversationGraph
+from src.conversation.conversation import Conversation
+from src.conversation.models import CallReply
+from src.conversation.phrases import SAY_AGAIN
+from src.voice.speech_settings import SILENCE_ON_HOLD_SECONDS, SILENCE_SECONDS
 
 logger = logging.getLogger(__name__)
 
 
-class GraphProcessor(FrameProcessor):
-    def __init__(self, conversation: ConversationGraph) -> None:
+class ConversationProcessor(FrameProcessor):
+    def __init__(self, conversation: Conversation) -> None:
         super().__init__()
         self.conversation = conversation
         self._reply_task: asyncio.Task | None = None
@@ -49,8 +53,11 @@ class GraphProcessor(FrameProcessor):
             reply = await self.conversation.reply(messages)
         except Exception:
             logger.exception("Conversation generation failed")
-            reply = CallReply("معذرت، ابھی جواب نہیں آ سکا۔ کیا آپ دوبارہ کہہ سکتے ہیں؟")
+            reply = CallReply(SAY_AGAIN)
         logger.info("Reply ready after %.2fs", time.monotonic() - started)
+        await self.broadcast_frame(
+            UserIdleTimeoutUpdateFrame, timeout=SILENCE_ON_HOLD_SECONDS if reply.on_hold else SILENCE_SECONDS,
+        )
         if not reply.text:
             # Nothing is spoken, so tell the user aggregator to restart its idle
             # timer; otherwise the silence check-in never comes.
