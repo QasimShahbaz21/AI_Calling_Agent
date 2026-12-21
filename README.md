@@ -20,6 +20,25 @@ and listens through its microphone. It does not dial phone numbers.
 
 The LLM never decides who the caller is, what was promised or when to hang up.
 
+## Two ways to run a call
+
+`CONVERSATION_MODE` in `.env` chooses who runs the call.
+
+| Mode | Who decides | Use it for |
+|---|---|---|
+| `llm` (default on this branch) | The LLM understands the caller, writes every reply and decides when to end the call. | The most natural calls. |
+| `rules` | The LLM only labels what the caller means. Code chooses every reply. | The strictest control, the same answers every time. |
+
+In `llm` mode the instructions live in `prompts/call_agent.md`. It is one template for every
+customer. The code fills in the agent, the lender, the customer's name and loan, today's date and
+the lender facts from `company.md`. To change how the agent behaves, edit that file. Nothing about
+one customer is written in it. The code around the LLM only keeps the call state, speaks digits as
+Urdu words, saves the result of each call to `calls/results.jsonl` and logs anything that looks
+wrong (`Check this reply`). It never blocks a reply.
+
+Several customers go in one file (see `customers.sample.json`). Choose one to call with
+`uv run python main.py --customer-data customers.sample.json --customer-id 2`.
+
 ## Where to find things
 
 | File | What it does |

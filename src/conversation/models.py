@@ -43,6 +43,8 @@ class CallInfo:
     due_date: str = ""
     other_names: tuple[str, ...] = ()
     company_facts: str = ""  # Public facts about the lender, written by hand in company.md.
+    customer_id: str = ""
+    days_overdue: int | None = None
 
     def __post_init__(self) -> None:
         for label in ("customer_name", "lender_name", "agent_name"):

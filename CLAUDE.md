@@ -24,6 +24,13 @@ There are no unit tests (the `tests/` dir is empty; they were deliberately remov
 
 ## Architecture
 
+Two engines share the same public surface (`start`, `reply`, `check_in`, `warm_up`, `.state`), chosen by `CONVERSATION_MODE` in `factory.py`:
+
+- `llm` (this branch's default): `llm_conversation.py` lets the LLM write every reply and decide when the call ends. It returns one JSON object (`llm_prompt.py` holds the schema, whose field order matters: the fields describing the reply come after `say`). The instructions are `prompts/call_agent.md`, one generic template filled per customer. The code only keeps state, turns digits into spoken Urdu words, writes `calls/results.jsonl`, and logs `Check this reply` for suspicious turns. It must not block or rewrite a reply, except one contradiction: a reply that asks a question and also sets `end_call` keeps the line open. Run `uv run python -m scripts.check_call_accuracy --mode llm` (or `--mode rules`) to compare.
+- `rules`: everything below.
+
+Rules-mode details:
+
 The key design rule: **the LLM only classifies what the caller means; Python code makes every decision** (who the caller is, what was promised, when to hang up). Don't move decisions into the prompt.
 
 - `src/conversation/conversation.py` — `Conversation.reply()` is the entry point; read `_decide` top to bottom. Order: ignore noise → until name confirmed, only handle identity (loan details are never spoken before confirmation) → if a payment was read back, a clear yes confirms it → otherwise `Interpreter` (LLM) yields an `Intent`, and `ReplyRules` picks the reply. State is deep-copied per turn so an interrupted turn changes nothing.

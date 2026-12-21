@@ -9,6 +9,8 @@ import httpx
 logger = logging.getLogger(__name__)
 REPLY_TIMEOUT = 35
 WARM_UP_TIMEOUT = 120
+# The LLM brain's instructions are about 4,200 tokens, so leave room for the conversation and the reply.
+NUM_CTX = 8192
 
 
 class OllamaClient:
@@ -18,9 +20,9 @@ class OllamaClient:
         self._needs_qwen_framing: bool | None = None  # Unknown until the first request.
         self._thinking: bool | str = False
 
-    async def ask_json(self, messages: list[dict], schema: dict) -> dict:
+    async def ask_json(self, messages: list[dict], schema: dict, max_tokens: int = 300) -> dict:
         """Return the model's answer as a dictionary with the schema's required keys."""
-        data = await self._send(messages, schema, max_tokens=300, timeout=REPLY_TIMEOUT)
+        data = await self._send(messages, schema, max_tokens=max_tokens, timeout=REPLY_TIMEOUT)
         if data.get("done_reason") == "length":
             raise ValueError("Ollama cut off the reply before completion")
         content = data["response"] if self._needs_qwen_framing else data["message"]["content"]
@@ -46,7 +48,7 @@ class OllamaClient:
                 "model": self.model, "stream": False, "think": self._thinking,
                 "keep_alive": "30m", "format": schema,
                 # Keep num_ctx the same in every request; a change makes Ollama reload the model.
-                "options": {"temperature": 0, "num_ctx": 6144, "num_predict": max_tokens},
+                "options": {"temperature": 0, "num_ctx": NUM_CTX, "num_predict": max_tokens},
             }
             if self._needs_qwen_framing:
                 endpoint = "/api/generate"

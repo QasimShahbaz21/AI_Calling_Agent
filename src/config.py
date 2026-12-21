@@ -25,6 +25,9 @@ class Settings:
     repayment_amount: str = ""
     company_file: Path = Path("company.md")
     stt_min_logprob: float | None = None
+    conversation_mode: str = "llm"
+    prompt_file: Path = Path("prompts/call_agent.md")
+    call_log_file: Path | None = Path("calls/results.jsonl")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -33,6 +36,10 @@ class Settings:
         audio_input_device = os.getenv("AUDIO_INPUT_DEVICE")
         audio_output_device = os.getenv("AUDIO_OUTPUT_DEVICE")
         whisper_device = os.getenv("WHISPER_DEVICE", "auto").strip().lower()
+        conversation_mode = os.getenv("CONVERSATION_MODE", "llm").strip().lower()
+        if conversation_mode not in {"llm", "rules"}:
+            raise ValueError("CONVERSATION_MODE must be llm or rules")
+        call_log = os.getenv("CALL_LOG_FILE", "calls/results.jsonl").strip()
         if whisper_device not in {"auto", "cpu", "cuda"}:
             raise ValueError("WHISPER_DEVICE must be auto, cpu, or cuda")
         return cls(
@@ -51,5 +58,8 @@ class Settings:
             repayment_date=os.getenv("REPAYMENT_DATE", "").strip(),
             repayment_amount=os.getenv("REPAYMENT_AMOUNT", "").strip(),
             company_file=Path(os.getenv("COMPANY_FILE", "company.md")),
+            conversation_mode=conversation_mode,
+            prompt_file=Path(os.getenv("PROMPT_FILE", "prompts/call_agent.md")),
+            call_log_file=Path(call_log) if call_log else None,
             stt_min_logprob=float(os.getenv("STT_MIN_LOGPROB")) if os.getenv("STT_MIN_LOGPROB") else None,
         )

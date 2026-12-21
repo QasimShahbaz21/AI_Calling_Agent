@@ -1,0 +1,6 @@
+[
+    {"id": "1", "name": "Qasim", "spoken_name": "قاسم", "loan_borrowed": 15000, "loan_left": 12000, "days_overdue": 6},
+    {"id": "2", "name": "Ayesha", "spoken_name": "عائشہ", "loan_borrowed": 25000, "loan_left": 25000, "days_overdue": 2},
+    {"id": "3", "name": "Imran", "spoken_name": "عمران", "loan_borrowed": 8000, "loan_left": 1500, "due_date": "اس مہینے کی پندرہ تاریخ"},
+    {"id": "4", "name": "Sana", "spoken_name": "ثناء", "loan_borrowed": 50000, "loan_left": 31250, "days_overdue": 21}
+]
