@@ -4,13 +4,15 @@ import re
 
 from src.understanding.days import mentioned_days, offered_day
 
+# Speech recognition often mangles "jee durust": "gi brosi", "digi drsti", "droste".
+DURUST = r"d[aeiou]?r[aeiou]?s[aeiou]?t\w*"
 YES = (
-    r"\b(jee|ji|g|yes|yeah|haan|han|hanji|theek|thik|ok|okay|correct|durust|droste|bilkul|pakka|sahi"
+    rf"\b(jee|ji|jii|g|gi|digi|jiji|yes|yeah|haan|han|hanji|theek|thik|ok|okay|correct|{DURUST}|bilkul|pakka|sahi"
     r"|جی|ہاں|یس|درست|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
 )
 # A bare "jee" may only mean "go on", so a yes that also asks something needs one of these.
 STRONG_YES = (
-    r"\b(yes|haan|han|theek|thik|ok|okay|correct|durust|bilkul|pakka|sahi"
+    rf"\b(yes|haan|han|theek|thik|ok|okay|correct|{DURUST}|bilkul|pakka|sahi"
     r"|ہاں|یس|درست|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
 )
 NO = r"\b(nahi|nahin|nai|nhi|no|not|mat|lekin|but|نہیں|نہ|مت|لیکن|مگر)\b"

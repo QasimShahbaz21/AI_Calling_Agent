@@ -90,6 +90,12 @@ CALLS = {
                             ("یہ بالکل درست ہے اور میں نے آپ سے کتنی رقم لی تھی؟", says("پندرہ ہزار")),
                             ("نہیں بس شکریہ", ends_with("promise_to_pay"))],
     "unclear yes": [YES, ("پیر کو", reads_back(12000, "پیر")), ("نیا درس نیا", reads_back(12000, "پیر"))],
+    # Misheard by speech recognition (from a real call log)
+    "misheard yes": [YES, ("dozar ada kar skta hoon", keeps_going), ("do hazaar ada kron ga pir oale din", reads_back(2000, "پیر")),
+                     ("gi brosi", promised(2000, "پیر"))],
+    "garbled reply to read-back": [YES, ("do hazaar pir ko", reads_back(2000, "پیر")),
+                                   ("brosi", lambda reply, state: reads_back(2000, "پیر")(reply, state) and "فرق" not in reply.text),
+                                   ("digi drsti", promised(2000, "پیر"))],
     "english": [("yes speaking", STATES_LOAN), ("I will pay on Friday", reads_back(12000, "جمعہ")),
                 ("yes correct", promised(12000, "جمعہ"))],
     "roman urdu": [("jee", STATES_LOAN), ("main das hazar peer ko de doon ga", reads_back(10000, "پیر")),

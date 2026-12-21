@@ -34,17 +34,30 @@ class Interpreter:
         await self.model.warm_up([self._instructions(CallState())], UNDERSTANDING_SCHEMA)
 
     async def understand(self, caller_text: str, history: list[dict], state: CallState) -> Understanding:
-        result = await self.model.ask_json(
-            [self._instructions(state), *history[-HISTORY_LENGTH:]], UNDERSTANDING_SCHEMA,
-        )
+        turns = self._model_history(history, caller_text)
+        result = await self.model.ask_json([self._instructions(state), *turns], UNDERSTANDING_SCHEMA)
         amount = self._checked_amount(result["amount"], caller_text)
         day = self._checked_day(result["day"], caller_text)
         answer = result["answer"].strip()
         intent = self._checked_intent(Intent(result["intent"]), amount, day, caller_text)
         is_question = asks_question(caller_text) or "؟" in caller_text
-        if intent == Intent.QUESTION and not answer and not is_question:
-            intent = Intent.UNCLEAR  # Garbled speech, not a real question.
+        if intent == Intent.QUESTION and not is_question and (not answer or len(caller_text.split()) <= 3):
+            # Garbled speech ("digi drsti"): the LLM invents a question and answers it.
+            intent = Intent.AGREE if agrees(caller_text) else Intent.UNCLEAR
         return Understanding(intent, amount, day, answer)
+
+    @staticmethod
+    def _model_history(history: list[dict], caller_text: str) -> list[dict]:
+        """End with exactly the caller turn being answered.
+
+        A pause or background music can split one caller turn into several messages,
+        and the LLM reads only the last one ("gi brosi", then "moseeqi").
+        """
+        earlier = list(history)
+        while earlier and earlier[-1]["role"] == "user":
+            earlier.pop()
+        turns = [*earlier, {"role": "user", "content": caller_text}]
+        return turns[-HISTORY_LENGTH:]
 
     def _instructions(self, state: CallState) -> dict:
         return {"role": "system", "content": build_prompt(self.call, state)}

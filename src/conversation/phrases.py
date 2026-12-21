@@ -1,5 +1,7 @@
 """Every fixed Urdu sentence the assistant speaks. Change the wording here."""
 
+import re
+
 from src.conversation.models import CallInfo, Promise
 from src.understanding.amounts import urdu_amount
 from src.understanding.days import on_day
@@ -7,6 +9,8 @@ from src.understanding.days import on_day
 GOODBYE = "آپ کے وقت کا شکریہ، خدا حافظ۔"
 ANYTHING_ELSE = "کیا آپ کچھ اور پوچھنا چاہتے ہیں؟"
 SAY_AGAIN = "معذرت، کیا آپ دوبارہ کہہ سکتے ہیں؟"
+ASKS_PAID = r"ادا کر|ادا ہو|دے چک|دی[ےئ] تھ|جمع|فرق|ada k|ada h|de chuk|diye|jama|paid|farq"
+ASKS_BORROWED = r"لیا|لی تھی|لیے|لئے|liya|lia\b|li thi|borrow"
 SILENT_CALLER_GOODBYE = "لگتا ہے آواز نہیں پہنچ رہی۔ ہم بعد میں رابطہ کریں گے۔ خدا حافظ۔"
 
 
@@ -51,13 +55,18 @@ class Phrases:
         return (f"شکریہ۔ آپ نے {self.call.lender_name} سے {urdu_amount(self.call.loan_borrowed)} روپے قرض لیا تھا، "
                 f"جس میں سے {left} روپے باقی ہیں۔ {question}")
 
-    def loan_facts(self) -> str:
-        facts = f"آپ کے قرض میں سے {urdu_amount(self.call.loan_left)} روپے باقی ہیں۔"
+    def loan_facts(self, question: str) -> str:
+        """Answer only what was asked: what is left, what was borrowed, or what was paid."""
+        left = urdu_amount(self.call.loan_left)
         if self.call.loan_borrowed is None:
-            return facts
-        difference = urdu_amount(self.call.loan_borrowed - self.call.loan_left)
-        return (f"آپ نے {urdu_amount(self.call.loan_borrowed)} روپے قرض لیا تھا اور {urdu_amount(self.call.loan_left)} "
-                f"روپے باقی ہیں، یعنی {difference} روپے کا فرق ہے۔")
+            return f"آپ کے قرض میں سے {left} روپے باقی ہیں۔"
+        borrowed = urdu_amount(self.call.loan_borrowed)
+        if re.search(ASKS_PAID, question, re.I):
+            paid = urdu_amount(self.call.loan_borrowed - self.call.loan_left)
+            return f"آپ نے {borrowed} روپے قرض لیا تھا، جس میں سے {paid} روپے ادا ہو چکے ہیں اور {left} روپے باقی ہیں۔"
+        if re.search(ASKS_BORROWED, question, re.I):
+            return f"آپ نے {borrowed} روپے قرض لیا تھا، جس میں سے {left} روپے باقی ہیں۔"
+        return f"آپ کے قرض میں سے {left} روپے باقی ہیں۔"
 
     def left_after(self, amount: int) -> str:
         left = urdu_amount(self.call.loan_left - amount)
@@ -89,6 +98,10 @@ class Phrases:
         full = "پورے " if promise.amount == self.call.loan_left else ""
         return (f"آپ {full}{urdu_amount(promise.amount)} روپے {on_day(promise.day)} ادا کریں گے، "
                 "کیا یہ درست ہے؟")
+
+    def ask_yes_or_no(self, promise: Promise) -> str:
+        return (f"معذرت، میں سمجھ نہیں پائی۔ آپ {urdu_amount(promise.amount)} روپے {on_day(promise.day)} "
+                "ادا کریں گے، کیا یہ درست ہے؟ جی یا نہیں میں بتا دیجیے۔")
 
     def too_much(self) -> str:
         return f"آپ کے ذمے صرف {urdu_amount(self.call.loan_left)} روپے باقی ہیں۔"

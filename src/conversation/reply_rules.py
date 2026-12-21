@@ -10,7 +10,7 @@ from src.conversation.phrases import ANYTHING_ELSE, GOODBYE, Phrases
 from src.understanding.amounts import find_amounts
 from src.understanding.days import is_exact_day, is_far_away
 from src.understanding.identity import denies_identity
-from src.understanding.short_replies import normalize, refuses_only_a_day
+from src.understanding.short_replies import asks_question, normalize, refuses_only_a_day
 
 MAX_UNCLEAR = 2
 MAX_OFF_TOPIC = 3
@@ -47,6 +47,8 @@ class ReplyRules:
 
     def reply(self, caller: Understanding, caller_text: str, state: CallState) -> CallReply:
         """Return the reply and update the call state."""
+        if state.waiting_for_yes and caller.intent == Intent.OFF_TOPIC and not asks_question(caller_text):
+            caller = Understanding(Intent.UNCLEAR)  # A misheard yes or no, not a new subject.
         if caller.intent != Intent.UNCLEAR:
             state.unclear_count = 0
         state.times_seen[caller.intent] += 1
@@ -183,7 +185,7 @@ class ReplyRules:
         if left and caller.amount and caller.amount < left:
             return self.say.left_after(caller.amount)  # "If I pay 5000, how much is left?"
         if left and find_amounts(caller.answer):
-            return self.say.loan_facts()
+            return self.say.loan_facts(caller_text)  # Only the fact that was asked about.
         return safe_answer(caller.answer, self.call, caller_text) or self.say.unknown_answer()
 
     def _off_topic(self, caller: Understanding, caller_text: str, state: CallState) -> CallReply:
@@ -223,6 +225,8 @@ class ReplyRules:
         if state.unclear_count > MAX_UNCLEAR:
             self._set_outcome(state, "unclear")
             return CallReply(self.say.cannot_hear(), end_call=True)
+        if state.waiting_for_yes:
+            return CallReply(self.say.ask_yes_or_no(state.promise))
         return CallReply(f"{self.say.not_clear()} {self.next_question(state)}")
 
     # Helpers

@@ -51,6 +51,8 @@ repeat: did not hear or understand the assistant. "kya kaha?", "awaaz nahi aayi"
 wrong_person: says they are NOT the customer.
 goodbye: thanks or goodbye, with nothing else. "acha shukriya"
 unclear: the words make no sense.
+Choose question only when the caller really asks something. Never invent a question
+for a short, garbled or misheard reply; use THE ASSISTANT IS WAITING FOR instead.
 
 If a message has a yes AND a question, choose question. If it has a payment day or
 amount the caller offers, choose offer_payment, even when it starts with yes or no.
@@ -104,4 +106,17 @@ def build_prompt(call: CallInfo, state: CallState) -> str:
     return (
         f"{instructions}\nLOAN\n{json.dumps(loan, ensure_ascii=False)}"
         f"\nPAYMENT DISCUSSED SO FAR\n{json.dumps(promise, ensure_ascii=False)}\n"
+        f"\nTHE ASSISTANT IS WAITING FOR\n{_waiting_for(state)}\n"
     )
+
+
+def _waiting_for(state: CallState) -> str:
+    if state.waiting_for_yes:
+        return ("A yes or no: the assistant read the payment back and asked if it is correct. "
+                "A short reply that sounds like jee, durust, theek or haan is agree, even when "
+                "misheard, e.g. \"gi brosi\", \"digi drsti\". It is not a question.")
+    if state.settled:
+        return "Nothing: the payment is agreed and the assistant asked if there is anything else."
+    if state.identity_confirmed:
+        return "A payment day and amount."
+    return "The caller to confirm their name."

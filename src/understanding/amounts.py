@@ -29,6 +29,9 @@ GIVE_OR_TWO = {"دو", "do"}  # "paanch hazar do" means "give five thousand", no
 FULL = r"\b(poor[aei]|pura|pure|saar[aei]|full|پورا|پوری|پورے|سارا|ساری|سارے|مکمل)\b"
 HALF = r"\b(aadh[aei]|half|آدھا|آدھی|آدھے|نصف)\b"
 LARGEST_AMOUNT = 100_000_000  # Longer digit strings are phone or account numbers.
+# Speech recognition joins a number and "hazar": "dozar", "dohzar", "teenhazar".
+FUSED_THOUSAND = re.compile(r"^([a-z]+?)h?a?[zj]+a*r$")
+MISHEARD_SCALES = {"hzar": "hazar", "hazr": "hazar", "hajar": "hazar", "hazaar": "hazar", "hazaron": "hazar"}
 
 
 def urdu_amount(value: int) -> str:
@@ -52,7 +55,7 @@ def find_amounts(text: str) -> list[int]:
     amounts = []
     total, number, number_word = 0, None, ""
     add_half = has_scale = False
-    tokens = re.findall(r"\d[\d,]*|[^\W\d_]+", text.casefold())
+    tokens = _split_fused(re.findall(r"\d[\d,]*|[^\W\d_]+", text.casefold()))
     for token in [*tokens, ""]:  # The empty token closes an amount at the end of the text.
         if token[:1].isdigit() or token in NUMBER_WORDS:
             number = int(token.replace(",", "")) if token[:1].isdigit() else NUMBER_WORDS[token]
@@ -70,6 +73,19 @@ def find_amounts(text: str) -> list[int]:
                 amounts.append(total)
             total, number, number_word, add_half, has_scale = 0, None, "", False, False
     return amounts
+
+
+def _split_fused(tokens: list[str]) -> list[str]:
+    """["dozar"] -> ["do", "hazar"]"""
+    result = []
+    for token in tokens:
+        token = MISHEARD_SCALES.get(token, token)
+        fused = FUSED_THOUSAND.match(token)
+        if token not in SCALE_WORDS and fused and fused.group(1) in NUMBER_WORDS:
+            result += [fused.group(1), "hazar"]
+        else:
+            result.append(token)
+    return result
 
 
 def offered_amount(text: str, loan_left: int | None) -> int | None:
