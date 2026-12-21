@@ -7,7 +7,7 @@ from src.conversation.models import CallInfo, CallState, Intent, Understanding
 from src.conversation.prompt import UNDERSTANDING_SCHEMA, build_prompt
 from src.understanding.amounts import offered_amount
 from src.understanding.days import mentioned_days, offered_day
-from src.understanding.short_replies import agrees, asks_question, refuses_only_a_day, sounds_unsure
+from src.understanding.short_replies import agrees, asks_for_something, asks_question, asks_remaining, refuses_only_a_day, sounds_unsure
 
 HISTORY_LENGTH = 8
 PAYMENT_WORDS = re.compile(r"\d|\b(hazar|hazaar|thousand|lakh|rupay|rupees|ہزار|لاکھ|سو|روپے)\b", re.I)
@@ -40,7 +40,7 @@ class Interpreter:
         day = self._checked_day(result["day"], caller_text)
         answer = result["answer"].strip()
         intent = self._checked_intent(Intent(result["intent"]), amount, day, caller_text)
-        is_question = asks_question(caller_text) or "؟" in caller_text
+        is_question = asks_question(caller_text) or asks_for_something(caller_text) or "؟" in caller_text
         if intent == Intent.QUESTION and not is_question and (not answer or len(caller_text.split()) <= 3):
             # Garbled speech ("digi drsti"): the LLM invents a question and answers it.
             intent = Intent.AGREE if agrees(caller_text) else Intent.UNCLEAR
@@ -82,6 +82,8 @@ class Interpreter:
 
     @staticmethod
     def _checked_intent(intent: Intent, amount: int | None, day: str | None, caller_text: str) -> Intent:
+        if intent == Intent.OFFER_PAYMENT and amount and asks_remaining(caller_text):
+            return Intent.QUESTION  # "If I pay 5000, how much is left?"
         if intent in SHORT_ANSWERS and (amount or day):
             intent = Intent.OFFER_PAYMENT  # "Jee, poore" or "nahi, budh ko"
         if intent == Intent.UNCLEAR and agrees(caller_text):

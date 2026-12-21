@@ -7,8 +7,8 @@ method here, and list that method in self.rules.
 from src.conversation.answer_guard import safe_answer
 from src.conversation.models import CallInfo, CallReply, CallState, Intent, Promise, Understanding
 from src.conversation.phrases import ANYTHING_ELSE, GOODBYE, Phrases
-from src.understanding.amounts import find_amounts
-from src.understanding.days import is_exact_day, is_far_away
+from src.understanding.amounts import find_amounts, names_several_amounts
+from src.understanding.days import is_exact_day, is_far_away, offered_days
 from src.understanding.identity import denies_identity
 from src.understanding.short_replies import asks_question, normalize, refuses_only_a_day
 
@@ -73,6 +73,8 @@ class ReplyRules:
     # Payment
 
     def _offer_payment(self, caller: Understanding, caller_text: str, state: CallState) -> CallReply:
+        if names_several_amounts(caller_text) or len(set(offered_days(caller_text))) > 1:
+            return CallReply(self.say.one_payment_at_a_time())  # Two payments would blur into one promise.
         previous = state.promise
         promise = Promise(caller.amount or previous.amount, caller.day or previous.day)
         if previous.confirmed and (promise.amount, promise.day) == (previous.amount, previous.day):

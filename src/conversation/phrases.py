@@ -103,6 +103,9 @@ class Phrases:
         return (f"معذرت، میں سمجھ نہیں پائی۔ آپ {urdu_amount(promise.amount)} روپے {on_day(promise.day)} "
                 "ادا کریں گے، کیا یہ درست ہے؟ جی یا نہیں میں بتا دیجیے۔")
 
+    def one_payment_at_a_time(self) -> str:
+        return "میں ایک وقت میں ایک ہی ادائیگی درج کر سکتی ہوں۔ پہلی ادائیگی کی رقم اور دن بتا دیجیے۔"
+
     def too_much(self) -> str:
         return f"آپ کے ذمے صرف {urdu_amount(self.call.loan_left)} روپے باقی ہیں۔"
 

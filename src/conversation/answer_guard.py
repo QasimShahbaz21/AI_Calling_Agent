@@ -17,7 +17,12 @@ ONLY_WITH_NOT = re.compile(
     r"|(?:رابطہ|کال|فون|بھیج|بندوبست|انتظام)\S*\s*(?:کروں|کریں|کر دوں|کر دیں|دوں|دیں|کرنا پڑے)\s*(?:گی|گے|گا)"
 )
 # The assistant speaks as a woman and addresses every customer in the polite form.
-GRAMMAR = {"سکتی ہیں": "سکتے ہیں", "کر سکتا": "کر سکتی", "رکھتا ہوں": "رکھتی ہوں"}
+GRAMMAR = {
+    "سکتی ہیں": "سکتے ہیں", "کر سکتا": "کر سکتی", "رکھتا ہوں": "رکھتی ہوں", "سکتا ہوں": "سکتی ہوں",
+    "نہیں رکھتا": "نہیں رکھتی", "یہ کال میں": "اس کال میں",
+    # Brand names the model tends to spell by sound.
+    "ایسی پیس": "ایزی پیسہ", "ایزی پیس": "ایزی پیسہ", "ایزی پیسہہ": "ایزی پیسہ",
+}
 
 
 def safe_answer(answer: str, call: CallInfo, caller_text: str) -> str:

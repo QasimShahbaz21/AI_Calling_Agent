@@ -88,6 +88,11 @@ def _split_fused(tokens: list[str]) -> list[str]:
     return result
 
 
+def names_several_amounts(text: str) -> bool:
+    """True for "7000 Monday and 5000 Friday" or "half now, half later"."""
+    return len(set(find_amounts(text))) > 1 or len(re.findall(HALF, text, re.I)) > 1
+
+
 def offered_amount(text: str, loan_left: int | None) -> int | None:
     """Return the one amount the caller named, or None when it is missing or ambiguous."""
     amounts = set(find_amounts(text))

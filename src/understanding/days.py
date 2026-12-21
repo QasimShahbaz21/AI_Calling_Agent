@@ -65,9 +65,15 @@ def mentioned_days(text: str) -> set[str]:
 
 def offered_day(text: str) -> str | None:
     """Return the last day the caller offers, skipping refused ones like 'Friday nahi'."""
+    days = offered_days(text)
+    return days[-1] if days else None
+
+
+def offered_days(text: str) -> list[str]:
+    """Return every day the caller offers, in spoken order, skipping refused ones."""
     text = NOWADAYS.sub(" ", text)
     days = _find_days(text)
-    offered = None
+    offered = []
     for index, (start, end, day) in enumerate(days):
         next_day = days[index + 1][0] if index + 1 < len(days) else len(text)
         clause = NOT_CERTAIN.sub("", text[end:next_day])
@@ -76,9 +82,9 @@ def offered_day(text: str) -> str | None:
         refused = REFUSED.search(clause)
         if not refused or OFFERED.search(clause[:refused.start()]):
             is_next_week = day in WEEKDAYS and NEXT_BEFORE.search(text[:start])
-            offered = f"اگلے {day}" if is_next_week else day
-        elif offered == day:
-            offered = None  # "Kal chhutti hai, kal nahi doon ga"
+            offered.append(f"اگلے {day}" if is_next_week else day)
+        elif offered and offered[-1] == day:
+            offered.pop()  # "Kal chhutti hai, kal nahi doon ga"
     return offered
 
 

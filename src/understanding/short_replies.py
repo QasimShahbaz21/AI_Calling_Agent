@@ -20,6 +20,9 @@ QUESTION = (
     r"\b(kitn\w*|ktn\w*|kya|kia|kab|kaise|kaisay|kyun|kyu|kahan|kaun|kon|kis|what|how|when|why"
     r"|کتن\w*|کیا|کب|کیسے|کیوں|کہاں|کون|کس)\b"
 )
+# "If I pay 5000, how much will be left?" is a question, not an offer to pay.
+ASKS_REMAINING = r"(کتن\w*|kitn\w*)\s+(\S+\s+)?(رہ|باقی|بچ|reh|baqi|bach)"
+REQUEST = r"\b(chahiye|chahie|bata\w*|bhej\w*|چاہیے|چاہئے|بتا\w*|بھیج\w*)\b"
 ASKS_TO_REPEAT = (
     r"\b(dobara|phir se|repeat|kya kaha|kya matlab|دوبارہ|پھر سے|کیا کہا|کیا مطلب)\b"
     r"|\b(awaz|aawaz|samajh|آواز|سمجھ)\b.*\b(nahi|nahin|nai|نہیں)\b"
@@ -59,6 +62,15 @@ def says_no(text: str) -> bool:
 
 def asks_question(text: str) -> bool:
     return bool(re.search(QUESTION, normalize(text)))
+
+
+def asks_for_something(text: str) -> bool:
+    """"I need a receipt" asks for something without a question word."""
+    return bool(re.search(REQUEST, normalize(text)))
+
+
+def asks_remaining(text: str) -> bool:
+    return bool(re.search(ASKS_REMAINING, normalize(text)))
 
 
 def sounds_unsure(text: str) -> bool:
