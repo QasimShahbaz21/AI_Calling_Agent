@@ -58,6 +58,9 @@ class VoiceAgent:
             await runner.run()
         finally:
             warm_up.cancel()
+            # However the call ended (goodbye, hang-up, Ctrl+C), its result is saved once.
+            if hasattr(self.conversation, "finish"):
+                self.conversation.finish()
 
     def _check_voice_files(self) -> None:
         voice = self.settings.piper_model_path
@@ -104,6 +107,8 @@ class VoiceAgent:
             await worker.queue_frame(TTSSpeakFrame(message, append_to_context=False))
 
         async def say_goodbye() -> None:
+            if hasattr(self.conversation, "finish"):
+                self.conversation.finish("no_response")
             await say(SILENT_CALLER_GOODBYE)
             await worker.queue_frame(EndFrame())
 

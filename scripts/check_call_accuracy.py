@@ -16,6 +16,7 @@ from pathlib import Path
 from src.config import Settings
 from src.console import roman_urdu
 from src.conversation.factory import create_conversation
+from src.conversation.llm_conversation import speakable
 from src.conversation.models import CallReply, CallState
 from src.customer import Customer
 from src.services.ollama_client import OllamaClient
@@ -46,7 +47,7 @@ def says(*words: str):
 def same_day(left: str | None, right: str | None) -> bool:
     """'پیر کو' and 'پیر' are the same day; the LLM may write the day the way the caller said it."""
     def key(day: str | None) -> str:
-        day = (day or "").strip()
+        day = speakable((day or "").strip())  # The LLM may write "5 تاریخ" where the script says "پانچ تاریخ".
         days = mentioned_days(day)
         return next(iter(days)) if len(days) == 1 else re.sub(r"\s+(?:کو|تک)$", "", day)
     return key(left) == key(right)

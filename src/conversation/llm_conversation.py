@@ -49,12 +49,14 @@ class LlmConversation:
         self.violations: list[dict] = []
         self.transcript: list[dict] = []
         self.started = datetime.now(timezone.utc)
+        self._result_written = False
 
     def start(self) -> CallReply:
         """Begin a new call. The greeting is fixed so it can play while the model loads."""
         self.state = CallState()
         self.violations, self.transcript = [], []
         self.started = datetime.now(timezone.utc)
+        self._result_written = False
         greeting = self.say.greeting()
         self.transcript.append({"caller": "", "agent": greeting, "heard": ""})
         return CallReply(greeting)
@@ -77,18 +79,34 @@ class LlmConversation:
         state = deepcopy(self.state)
         if is_noise(caller_text):
             reply = self._ignore_noise(state)
-            self.state = state
-            return reply
+            return self._keep(reply, state)
         try:
             result = await self.model.ask_json(
                 self._model_messages(history, caller_text, state), LLM_SCHEMA, max_tokens=LLM_MAX_TOKENS,
             )
         except Exception:
             logger.exception("The LLM could not answer the caller's turn")
-            reply = self._model_failed(state)
-            self.state = state
-            return reply
+            return self._keep(self._model_failed(state), state)
         return self._commit(result, caller_text, state)
+
+    def _keep(self, reply: CallReply, state: CallState) -> CallReply:
+        """Adopt the new state, and save the result when this reply ends the call."""
+        self.state = state
+        if reply.end_call:
+            self.finish()
+        return reply
+
+    def finish(self, outcome: str = "interrupted") -> None:
+        """Save what the call achieved. Safe to call from anywhere, any number of times: it writes once.
+
+        The outcome is used only when the call ended before the LLM reached one (a hang-up, silence, Ctrl+C).
+        """
+        if self._result_written:
+            return
+        self._result_written = True
+        if self.state.outcome == "ongoing":
+            self.state.outcome = outcome
+        self._write_result(self.state)
 
     # Talking to the model
 
@@ -119,10 +137,15 @@ class LlmConversation:
 
         previous = before.promise
         amount, day = result["promise_amount"], result["promise_day"]
+        confirmed = bool(result["promise_confirmed"])
+        if confirmed and not before.waiting_for_yes and not previous.confirmed:
+            # The lender acts on this record, so a promise nobody was asked to confirm is not recorded as one.
+            confirmed = False
+            problems.append("promise_confirmed_without_a_read_back (recorded as not confirmed)")
         if previous.confirmed and amount is None and day is None:
             promise = previous  # Later turns keep the promise that was already agreed.
         else:
-            promise = Promise(amount, day, bool(result["promise_confirmed"]))
+            promise = Promise(amount, day, confirmed)
         state.identity_confirmed = result["identity_confirmed"]
         state.promise = promise
         state.waiting_for_yes = result["awaiting_confirmation"] and not promise.confirmed
@@ -130,6 +153,8 @@ class LlmConversation:
         state.outcome = result["outcome"]
         if promise.confirmed and state.outcome == "ongoing":
             state.outcome = "promise_to_pay"
+        if state.outcome == "promise_to_pay" and not promise.confirmed:
+            state.outcome = "undecided"  # Discussed, never confirmed.
         state.unclear_count = 0 if result["heard_clearly"] else before.unclear_count + 1
         state.times_seen["turns"] += 1
         state.last_reply = say
@@ -153,7 +178,7 @@ class LlmConversation:
                     result["heard"], state.outcome, promise.amount, promise.day)
         if end_call:
             logger.info("Call finished: outcome %s, amount %s, day %s", state.outcome, promise.amount, promise.day)
-            self._write_result(state)
+            self.finish()
         return CallReply(say, end_call=end_call, on_hold=bool(result["on_hold"]))
 
     def _ignore_noise(self, state: CallState) -> CallReply:
@@ -191,8 +216,6 @@ class LlmConversation:
             problems.append(f"amount_not_in_the_facts: {strange}")
         if not before.identity_confirmed and not result["identity_confirmed"] and LOAN_WORDS.search(raw_say):
             problems.append("loan_talk_before_identity_confirmed")
-        if result["promise_confirmed"] and not before.waiting_for_yes:
-            problems.append("promise_confirmed_without_a_read_back")
         if before.identity_confirmed and not result["identity_confirmed"] and result["outcome"] != "wrong_person":
             problems.append("identity_confirmation_withdrawn")
         if ROMAN_WORDS.search(raw_say):
