@@ -33,6 +33,7 @@ The key design rule: **the LLM only classifies what the caller means; Python cod
 - `reply_rules.py` — one small method per `Intent`, registered in `self.rules`. `phrases.py` holds every fixed Urdu sentence. `models.py` has `Intent`, `CallState`, `CallInfo`, promise types.
 - `src/understanding/` — LLM-free parsing of Urdu: `identity`, `days`, `amounts`, `short_replies` (yes/no/goodbye/noise).
 - `src/voice/` — Pipecat pipeline, mic/echo-gate/silence handling. `src/services/ollama_client.py` — Ollama HTTP client. `src/customer.py` — loads `data.json` (`loan_left` is the repayment amount; no due date, so the agent asks for a day).
+- `company.md` (repo root, path set by `COMPANY_FILE`) holds hand-written public facts about the lender. `factory.py` loads it into `CallInfo.company_facts` and `prompt.py` puts it in the LLM prompt as `COMPANY`. To let the assistant answer a new company question, add the fact there; anything not in `LOAN` or `COMPANY` must stay "not available, ask the lender". Keep facts sourced from the lender's own pages.
 - Adding a new situation: add to `Intent` (`models.py`), describe with an example in `prompt.py`, add phrase in `phrases.py`, add a method in `reply_rules.py` and list it in `self.rules`, then add a scenario to `CALLS` in `scripts/check_call_accuracy.py` and run it.
 
 ## Gotchas

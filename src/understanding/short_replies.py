@@ -8,12 +8,12 @@ from src.understanding.days import mentioned_days, offered_day
 DURUST = r"d[aeiou]?r[aeiou]?s[aeiou]?t\w*"
 YES = (
     rf"\b(jee|ji|jii|g|gi|digi|jiji|yes|yeah|haan|han|hanji|theek|thik|ok|okay|correct|{DURUST}|bilkul|pakka|sahi"
-    r"|جی|ہاں|یس|درست|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
+    r"|جی|ہاں|یس|درست\w*|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
 )
 # A bare "jee" may only mean "go on", so a yes that also asks something needs one of these.
 STRONG_YES = (
     rf"\b(yes|haan|han|theek|thik|ok|okay|correct|{DURUST}|bilkul|pakka|sahi"
-    r"|ہاں|یس|درست|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
+    r"|ہاں|یس|درست\w*|بالکل|بلکل|ٹھیک|پکا|صحیح|اوکے)\b"
 )
 NO = r"\b(nahi|nahin|nai|nhi|no|not|mat|lekin|but|نہیں|نہ|مت|لیکن|مگر)\b"
 QUESTION = (

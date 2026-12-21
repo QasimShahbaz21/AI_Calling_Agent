@@ -5,7 +5,8 @@ from typing import Literal
 
 from src.understanding.short_replies import NO as NEGATIVE, YES as AFFIRMATIVE
 
-IdentityAnswer = Literal["confirmed", "denied", "busy", "unclear"]
+# "uncertain": the caller said the name plus other words. The LLM may settle it, but only a clear yes counts.
+IdentityAnswer = Literal["confirmed", "denied", "busy", "unclear", "uncertain"]
 
 # Wording that shows the caller is someone other than the customer.
 RELATIVE = (
@@ -76,7 +77,9 @@ def identity_answer(words: str, names: set[str]) -> IdentityAnswer:
     rest = re.sub(rf"\b{name}{HONORIFIC}\b", "", words)
     if rest != words:
         rest = re.sub(AFFIRMATIVE, "", rest)
-        return "unclear" if re.search(r"\w", rest) else "confirmed"
+        if not re.search(r"\w", rest):
+            return "confirmed"
+        return "unclear" if re.search(THIRD_PERSON, words) else "uncertain"  # "Qasim se baat ho rahi hai"
     if re.search(THIRD_PERSON, words):
         return "unclear"
     if re.search(AFFIRMATIVE, words) or re.search(r"\b(bol|baat kar|بول|بات کر)\s+(rah\w+|رہ\w+)", words):

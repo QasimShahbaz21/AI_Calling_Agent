@@ -44,7 +44,7 @@ class VoiceAgent:
         warm_up = asyncio.create_task(self.conversation.warm_up())
         try:
             speech_to_text, turn_timeout = await create_call_stt(
-                self.settings.whisper_model, self.settings.whisper_device,
+                self.settings.whisper_model, self.settings.whisper_device, self.settings.stt_min_logprob,
             )
             context = LLMContext(messages=[{"role": "assistant", "content": greeting}])
             turns = LLMContextAggregatorPair(context, user_params=caller_turn_params(turn_timeout))

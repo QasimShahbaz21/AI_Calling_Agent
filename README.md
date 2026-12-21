@@ -104,6 +104,14 @@ Near-silent segments bypass Whisper to prevent invented text from silence.
 After two unclear replies in a row, the next one ends the call politely. A
 silent caller hears two check-ins and then a goodbye.
 
+Every caller turn logs `Whisper confidence`, the average log-probability of the
+words it wrote. A value near 0 is sure, and lower is less sure. Read a few
+real calls to see what a garbled turn scores, then set `STT_MIN_LOGPROB` in
+`.env` (for example `STT_MIN_LOGPROB=-0.9`). A turn that scores below it is
+dropped, and the assistant asks the caller to say it again instead of acting on
+a guess. It is off until you set it. A value that is too high makes the
+assistant ask for repeats too often.
+
 ```powershell
 uv sync
 uv run python main.py

@@ -70,9 +70,10 @@ Write one or two short sentences of polite spoken Urdu in Urdu script, answering
 exactly what was asked. You are a woman: say "سکتی ہوں". Address the caller as "آپ".
 Write amounts in Urdu words, copied from LOAN.
 Do not ask a question, greet or say goodbye; the application adds the next question.
-Use only facts from LOAN. Fees, interest, dates, account numbers, phone numbers, payment
-methods and what happens after non-payment are unknown: say exactly which information is
-not available in this call and that the caller should ask the lender. Never say a loan is
+Use only facts from LOAN and COMPANY. Anything they do not state is unknown, for example
+fees, interest, dates, account numbers, phone numbers, payment methods and what happens
+after non-payment: say exactly which information is not available in this call and that
+the caller should ask the lender. Never read out a phone number or email address. Never say a loan is
 forgiven, a plan is approved, or that you will contact, send or arrange anything.
 
 EXAMPLES (copy amounts from LOAN, not from here)
@@ -81,7 +82,7 @@ Caller: "میرے کتنے پیسے رہتے ہیں؟"
 Caller: "آپ کون ہیں؟ یہ فراڈ تو نہیں؟"
 {"intent": "question", "amount": null, "day": null, "answer": "میں LENDER_NAME کی اے آئی اسسٹنٹ AGENT_NAME ہوں۔ آپ LENDER_NAME سے براہ راست تصدیق کر سکتے ہیں، اور اپنا پن یا او ٹی پی کسی کو نہ بتائیں۔"}
 Caller: "جرمانہ کتنا لگے گا؟"
-{"intent": "question", "amount": null, "day": null, "answer": "جرمانے کی معلومات اس کال میں دستیاب نہیں ہیں۔ براہ کرم LENDER_NAME سے معلوم کر لیں۔"}
+{"intent": "question", "amount": null, "day": null, "answer": "تاخیر پر چیرٹی کے طور پر عطیہ دینا ہوتا ہے جو رقم LENDER_NAME کے پاس نہیں جاتی۔ آپ کے لیے اس کی رقم کی معلومات اس کال میں دستیاب نہیں ہیں۔ براہ کرم LENDER_NAME سے معلوم کر لیں۔"}
 Caller: "میرا قرض معاف ہے؟"
 {"intent": "question", "amount": null, "day": null, "answer": "میں قرض معاف نہیں کر سکتی۔ اس بارے میں LENDER_NAME سے بات کر لیں۔"}
 Caller: "رقم کچھ کم ہو جائے؟"
@@ -105,8 +106,9 @@ def build_prompt(call: CallInfo, state: CallState) -> str:
         loan["difference_words"] = urdu_amount(call.loan_borrowed - call.loan_left)
     instructions = SYSTEM_PROMPT.replace("LENDER_NAME", call.lender_name).replace("AGENT_NAME", call.agent_name)
     promise = {"amount": state.promise.amount, "day": state.promise.day, "confirmed": state.promise.confirmed}
+    company = f"\nCOMPANY\n{call.company_facts}\n" if call.company_facts else ""
     return (
-        f"{instructions}\nLOAN\n{json.dumps(loan, ensure_ascii=False)}"
+        f"{instructions}\nLOAN\n{json.dumps(loan, ensure_ascii=False)}\n{company}"
         f"\nPAYMENT DISCUSSED SO FAR\n{json.dumps(promise, ensure_ascii=False)}\n"
         f"\nTHE ASSISTANT IS WAITING FOR\n{_waiting_for(state)}\n"
     )

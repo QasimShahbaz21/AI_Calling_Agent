@@ -65,6 +65,9 @@ YES = ("جی", STATES_LOAN)
 CALLS = {
     # Who is speaking
     "asks who is calling": [("آپ کون؟", keeps_loan_private), ("جی میں قاسم بول رہا ہوں", STATES_LOAN)],
+    "name with extra words": [("جی جی قاسم سے ہو رہی ہے آپ کی بات", STATES_LOAN)],
+    "customer is away": [("قاسم صاحب ابھی باہر گئے ہوئے ہیں", keeps_loan_private)],
+    "oddly spelled yes": [YES, ("پیر کو", reads_back(12000, "پیر")), ("دیدی درستے", promised(12000, "پیر"))],
     "confirms in other words": [("آپ کی بات قاسم سے ہی ہو رہی ہے", STATES_LOAN)],
     "another person": [("نہیں قاسم سے تو آپ کی بات نہیں ہو رہی میں حسن ہوں", ends_with("wrong_person"))],
     "wife answers": [("نہیں وہ گھر پر نہیں ہیں، میں ان کی بیوی ہوں", ends_with("wrong_person"))],
@@ -123,7 +126,11 @@ CALLS = {
     "two amounts two days": [YES, ("سات ہزار پیر کو اور پانچ ہزار جمعے کو", says("ایک ہی ادائیگی")),
                              ("سات ہزار پیر کو", reads_back(7000, "پیر"))],
     "half now half later": [YES, ("آدھی رقم آج اور آدھی اگلے ہفتے دوں گا", says("ایک ہی ادائیگی"))],
-    "late fee": [YES, ("لیٹ پیمنٹ کا جرمانہ کتنا ہے؟", says("نہیں"))],
+    "late fee": [YES, ("لیٹ پیمنٹ کا جرمانہ کتنا ہے؟", says("چیرٹی", "دستیاب نہیں"))],
+    "what is the company": [YES, ("حکیم کیا ہے؟ آپ کیا کام کرتے ہیں؟", says("نانو فنانس"))],
+    "company office": [YES, ("آپ کا دفتر کہاں ہے؟", says("اسلام آباد"))],
+    "where is the receipt": [YES, ("مجھے رسید یا اپنی ادائیگی کا ثبوت کہاں سے ملے گا؟", says("ٹرانزیکشن"))],
+    "unknown company fact": [YES, ("حکیم کا سی ای او کون ہے؟", says("نہیں"))],
     "asks for a discount": [YES, ("رقم تھوڑی کم ہو سکتی ہے؟", says("نہیں"))],
     "how to pay": [YES, ("ایزی پیسہ کا اکاؤنٹ نمبر بتا دیں", says("نہیں"))],
     "is this fraud": [YES, ("آپ کون ہیں؟ یہ فراڈ کال تو نہیں؟", says("حکیم"))],

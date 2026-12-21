@@ -73,7 +73,7 @@ class Conversation:
         if is_noise(caller_text):
             return self._ignore_noise(state)
         if not state.identity_confirmed:
-            reply = self._check_name(caller_text, state)
+            reply = await self._check_name(caller_text, history, state)
             if reply:
                 return reply
 
@@ -100,9 +100,13 @@ class Conversation:
             logger.exception("Could not understand the caller's turn")
             return Understanding(Intent.UNCLEAR)
 
-    def _check_name(self, caller_text: str, state: CallState) -> CallReply | None:
+    async def _check_name(self, caller_text: str, history: list[dict], state: CallState) -> CallReply | None:
         """Settle who is speaking. None means the name is confirmed and an offer was already made."""
         answer = identity_answer(normalize(caller_text), self.call.names)
+        if answer == "uncertain":
+            # The name came with extra words ("Qasim se baat ho rahi hai"). Only a clear yes from the LLM counts.
+            heard = await self._understand(caller_text, history, state)
+            answer = "confirmed" if heard.intent == Intent.AGREE else "unclear"
         if answer == "confirmed":
             state.identity_confirmed, state.unclear_count = True, 0
             already_offered = offered_day(caller_text) or offered_amount(caller_text, self.call.loan_left)

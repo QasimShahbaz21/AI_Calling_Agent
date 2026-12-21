@@ -8,7 +8,7 @@ from src.understanding.days import mentioned_days
 from src.understanding.short_replies import says_no
 
 SENTENCE = re.compile(r"[^۔؟!?\n]+[۔؟!?]*")
-NEVER_SAY = re.compile(r"السلام|خدا حافظ|اللہ حافظ|https?:|www\.|@|\d{5,}|ویب\s*سائٹ|ایپ\b|website")
+NEVER_SAY = re.compile(r"السلام|خدا حافظ|اللہ حافظ|https?:|www\.|@|\d{5,}|ویب\s*سائٹ|website")
 # Fine only with a "not": "I cannot forgive the loan", "do not share your PIN".
 ONLY_WITH_NOT = re.compile(
     r"معاف|منظور|ادا ہو چک|ادا کر چک|ادا کر دی"

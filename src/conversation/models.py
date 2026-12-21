@@ -42,6 +42,7 @@ class CallInfo:
     loan_borrowed: int | None = None
     due_date: str = ""
     other_names: tuple[str, ...] = ()
+    company_facts: str = ""  # Public facts about the lender, written by hand in company.md.
 
     def __post_init__(self) -> None:
         for label in ("customer_name", "lender_name", "agent_name"):
