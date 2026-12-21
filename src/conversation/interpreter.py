@@ -12,6 +12,8 @@ from src.understanding.short_replies import agrees, asks_for_something, asks_que
 HISTORY_LENGTH = 8
 PAYMENT_WORDS = re.compile(r"\d|\b(hazar|hazaar|thousand|lakh|rupay|rupees|ہزار|لاکھ|سو|روپے)\b", re.I)
 URDU_LETTERS = re.compile(r"[\u0600-\u06ff]")
+# A day that is not exact must still be about time, so a misheard phrase ("\u0644\u06af\u06d2 \u062f\u0646") is never saved.
+VAGUE_DAY = re.compile(r"\u06c1\u0641\u062a\u06d2|\u0645\u06c1\u06cc\u0646\u06d2|\u0645\u06c1\u06cc\u0646\u06c1|\u0645\u0627\u06c1|\u0633\u0627\u0644|\u062a\u0646\u062e\u0648\u0627\u06c1|\u0633\u06cc\u0644\u0631\u06cc|\u0622\u062e\u0631|\u0628\u0639\u062f|\u062c\u0644\u062f|\u067e\u06c1\u0644\u06d2|\u0639\u06cc\u062f|\u0628\u0648\u0646\u0633|salary|week|month|year", re.I)
 # Short answers that turn into an offer when the caller also names a day or amount.
 SHORT_ANSWERS = {Intent.AGREE, Intent.DISAGREE, Intent.INSTALMENTS, Intent.UNCLEAR, Intent.GOODBYE}
 
@@ -78,7 +80,8 @@ class Interpreter:
         words = [word for word in llm_day.split() if len(word) > 2]
         if URDU_LETTERS.search(caller_text) and not any(word in caller_text for word in words):
             return None
-        return re.sub(r"\s+(?:کو|تک)$", "", llm_day.strip())
+        day = re.sub(r"\s+(?:کو|تک)$", "", llm_day.strip())
+        return day if VAGUE_DAY.search(day) else None
 
     @staticmethod
     def _checked_intent(intent: Intent, amount: int | None, day: str | None, caller_text: str) -> Intent:

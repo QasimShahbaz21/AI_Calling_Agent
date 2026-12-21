@@ -49,6 +49,9 @@ class Conversation:
 
     def check_in(self) -> str:
         """Return what to say when the caller is silent."""
+        if self.state.waiting_for_yes:
+            # A yes to "can you hear me?" would be mistaken for a yes to the read-back.
+            return f"ہیلو، {self.say.read_back(self.state.promise)}"
         return self.say.check_in(identity_confirmed=self.state.identity_confirmed)
 
     async def reply(self, messages: list[dict]) -> CallReply:
